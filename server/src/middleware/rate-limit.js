@@ -1,10 +1,21 @@
 function createRateLimiter({ limit, windowMs, keyFn }) {
   const hits = new Map();
+  const maxKeys = 10000;
 
   function consume(key, now = Date.now()) {
     const current = hits.get(key);
 
     if (!current || now - current.start >= windowMs) {
+      if (hits.size >= maxKeys) {
+        for (const [oldKey, oldValue] of hits) {
+          if (now - oldValue.start >= windowMs) {
+            hits.delete(oldKey);
+          }
+        }
+        if (hits.size >= maxKeys) {
+          hits.delete(hits.keys().next().value);
+        }
+      }
       hits.set(key, { start: now, count: 1 });
       return { allowed: true, remaining: Math.max(0, limit - 1) };
     }
