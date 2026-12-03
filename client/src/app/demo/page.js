@@ -31,6 +31,10 @@ import {
 } from "@/lib/crypto";
 import { clearStoredJson, readStoredJson, writeStoredJson } from "@/lib/storage";
 
+const DEMO_ENABLED =
+  process.env.NODE_ENV !== "production" &&
+  process.env.NEXT_PUBLIC_ENABLE_DEMO_SURFACE === "true";
+
 const DEMO_KEYS = {
   left: {
     session: "whispr-demo-left-session",
@@ -186,7 +190,7 @@ function ParticipantCard({
   );
 }
 
-export default function DemoSurface() {
+function DemoSurfaceContent() {
   const [participants, setParticipants] = useState({
     left: createEmptyParticipant("left"),
     right: createEmptyParticipant("right"),
@@ -816,4 +820,22 @@ export default function DemoSurface() {
       </div>
     </main>
   );
+}
+
+export default function DemoSurface() {
+  if (!DEMO_ENABLED) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-white">
+        <section className="max-w-xl rounded-3xl border border-white/10 bg-white/5 p-8">
+          <h1 className="text-2xl font-semibold">Demo surface disabled</h1>
+          <p className="mt-3 text-sm leading-6 text-slate-300">
+            The production app uses the Supabase-backed messaging path. The separate
+            Express demo is available only in local development when explicitly enabled.
+          </p>
+        </section>
+      </main>
+    );
+  }
+
+  return <DemoSurfaceContent />;
 }
