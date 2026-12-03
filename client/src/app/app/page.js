@@ -450,7 +450,7 @@ export default function AppSurface() {
     }
   }, []);
 
-  function handleSelectPeer(peer) {
+  const handleSelectPeer = useCallback((peer) => {
     if (getPeerIdentity(selectedPeerRef.current) !== getPeerIdentity(peer)) {
       conversationGenerationRef.current += 1;
       refreshRequestIdRef.current += 1;
@@ -459,7 +459,7 @@ export default function AppSurface() {
       setMessages([]);
     }
     setSelectedPeer(peer);
-  }
+  }, []);
 
   const refreshContacts = useCallback(async () => {
     if (!accountUserRef.current) {
@@ -475,7 +475,7 @@ export default function AppSurface() {
     } catch (requestError) {
       setError(readableSupabaseError(requestError));
     }
-  }, [searchQuery]);
+  }, [searchQuery, handleSelectPeer]);
 
   useEffect(() => {
     refreshContacts();
