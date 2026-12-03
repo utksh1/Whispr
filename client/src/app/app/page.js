@@ -31,7 +31,7 @@ import {
   hydrateStoredIdentity,
   serializeIdentity,
 } from "@/lib/crypto";
-import { decryptConversationMessages, isCurrentConversationRequest, mergeConversationMessage } from "@/lib/chat";
+import { decryptConversationMessages, isCurrentConversation, isCurrentConversationRequest, mergeConversationMessage } from "@/lib/chat";
 import { buildScopedStorageKey, readStoredJson, writeStoredJson } from "@/lib/storage";
 import { TopAppBar } from "@/components/ui/TopAppBar";
 import { Sidebar } from "@/components/ui/Sidebar";
@@ -593,7 +593,14 @@ export default function AppSurface() {
 
       setMessages(decryptedMessages);
     } catch (requestError) {
-      if (conversationGeneration === conversationGenerationRef.current) {
+      if (isCurrentConversationRequest({
+        requestId,
+        currentRequestId: refreshRequestIdRef.current,
+        conversationGeneration,
+        currentConversationGeneration: conversationGenerationRef.current,
+        mutationVersion,
+        currentMutationVersion: messageMutationVersionRef.current,
+      })) {
         setError(readableSupabaseError(requestError));
       }
     }
