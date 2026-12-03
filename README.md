@@ -77,7 +77,7 @@ The current repository has **one production messaging path** (`/app`) and one **
 The current code should not handle real sensitive conversations without additional review. Known issues include:
 
 - The local-only Express demo server still has a **predictable default JWT secret** when configuration is missing; it is not permitted to start in production and must not be exposed publicly.
-- Some privileged test/admin functionality lacks the authorization guarantees needed for public access.
+- The privileged demo admin route uses a server-only Supabase secret and is now denied in production; if explicitly enabled during local development, it must remain on localhost with disposable data.
 - Persisting exported private-key material in ordinary browser storage increases exposure to XSS and malicious same-origin JavaScript.
 - The legacy encrypted-backup process is entangled with sign-in credentials; changing authentication can make old backups inaccessible.
 - Current clients do not provide robust cryptographic peer identity verification or a reviewed multi-device ratchet.
