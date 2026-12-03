@@ -6,7 +6,7 @@ Next.js App Router client for the **existing Whispr project**. The local-first a
 
 - `/`: product overview and navigation.
 - `/app`: Supabase Auth, browser-side encryption, PostgreSQL encrypted-message history and Realtime.
-- `/demo`: separate dual-lane demo using the Express/Socket.IO backend. It does **not** share the same account/session/storage path as `/app`.
+- `/demo`: local-only dual-lane Express/Socket.IO harness. It is disabled by default, requires `NEXT_PUBLIC_ENABLE_DEMO_SURFACE=true` in development, and is always disabled in production.
 
 Current `client/src/lib/crypto.js` uses P-256 ECDH, HKDF-SHA256 and AES-GCM. Local keyring exports are serialized into browser `localStorage`, and encrypted remote keyring backup currently derives from the sign-in password. These are **security issues to redesign**, not recommended patterns to copy.
 
@@ -28,9 +28,10 @@ NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
 NEXT_PUBLIC_SUPABASE_PROJECT_REF=your_project_ref
 NEXT_PUBLIC_API_URL=http://localhost:4000
+NEXT_PUBLIC_ENABLE_DEMO_SURFACE=false
 ```
 
-Additional realtime/polling flags may be supported by the active source code; inspect configuration before enabling. Only public/publishable variables should have the `NEXT_PUBLIC_` prefix. Never put a service-role key there.
+Additional realtime/polling flags may be supported by the active source code; inspect configuration before enabling. Only public/publishable variables should have the `NEXT_PUBLIC_` prefix. Never put a service-role key there. Set `NEXT_PUBLIC_ENABLE_DEMO_SURFACE=true` only for local development when the separate Express demo server is running; the Next.js page forces the demo off in production.
 
 ## Replacing Supabase in the client (TARGET / NOT IMPLEMENTED)
 
@@ -40,7 +41,7 @@ Additional realtime/polling flags may be supported by the active source code; in
 - Encrypted media uploads use temporary scoped capabilities from the Media Controller for a private S3-compatible store, not plaintext bytes via the messaging API.
 - Existing users must recover their old password-derived keyring backups with the **old secret** and rekey them under an independent recovery secret before switching login providers. Account linking requires verified identity proof, not matching email.
 
-The current `NEXT_PUBLIC_SUPABASE_*` configuration below is **only for maintaining or migrating legacy code**. Target Whispr API/OIDC settings are not implemented yet. See [Self-Hosted Backend and Supabase Exit](../Docs/15_Self_Hosted_Backend_and_Supabase_Exit.md).
+The current `NEXT_PUBLIC_SUPABASE_*` configuration below is the **canonical production `/app` path for this repository revision**. The separate Express/Socket.IO service is a local demo harness, not a production API. The future self-hosted OIDC/Whispr API target described below is not implemented yet. See [Self-Hosted Backend and Supabase Exit](../Docs/15_Self_Hosted_Backend_and_Supabase_Exit.md).
 
 ## Vercel deployment and encrypted media toggle (TARGET)
 
