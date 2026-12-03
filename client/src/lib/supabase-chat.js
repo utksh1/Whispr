@@ -531,7 +531,7 @@ export async function savePrivateKeyBackup(userId, backup) {
       updated_at: now,
     })
     .eq("id", userId)
-    .select()
+    .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
     .single();
 
   if (error) {
