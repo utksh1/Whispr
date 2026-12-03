@@ -615,19 +615,23 @@ class PostgresMessageRepository {
   }
 }
 
-function createPostgresRepositories(config) {
-  if (!config.databaseUrl) {
-    throw new Error(
-      "DATABASE_URL is required when STORAGE_DRIVER=postgres."
-    );
-  }
-
+function buildPostgresSslConfig(config) {
   const ssl = {
     rejectUnauthorized: true,
   };
 
   if (config.databaseCaCert) {
     ssl.ca = fs.readFileSync(config.databaseCaCert, "utf8");
+  }
+
+  return ssl;
+}
+
+function createPostgresRepositories(config) {
+  if (!config.databaseUrl) {
+    throw new Error(
+      "DATABASE_URL is required when STORAGE_DRIVER=postgres."
+    );
   }
 
   const pool = new Pool({
