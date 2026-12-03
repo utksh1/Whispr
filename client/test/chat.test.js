@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { mergeConversationMessage } from "../src/lib/chat";
+import {
+  isCurrentConversationRequest,
+  mergeConversationMessage,
+} from "../src/lib/chat";
 
 describe("mergeConversationMessage", () => {
   it("adds a newly sent message and keeps messages ordered", () => {
@@ -35,5 +38,55 @@ describe("mergeConversationMessage", () => {
     const existing = [{ id: "msg-1", createdAt: "2026-04-18T00:00:01.000Z" }];
 
     expect(mergeConversationMessage(existing, { createdAt: "2026-04-18T00:00:02.000Z" })).toEqual(existing);
+  });
+});
+
+describe("conversation request concurrency", () => {
+  it("rejects a send completion after the user switches conversations", () => {
+    const sendStarted = {
+      requestId: 4,
+      currentRequestId: 4,
+      conversationGeneration: 2,
+      currentConversationGeneration: 2,
+      mutationVersion: 0,
+      currentMutationVersion: 0,
+    };
+    const afterSwitch = {
+      ...sendStarted,
+      currentConversationGeneration: 3,
+    };
+
+    expect(isCurrentConversationRequest(sendStarted)).toBe(true);
+    expect(isCurrentConversationRequest(afterSwitch)).toBe(false);
+  });
+
+  it("rejects a poll that started before a local send committed", () => {
+    const pollStarted = {
+      requestId: 8,
+      currentRequestId: 8,
+      conversationGeneration: 5,
+      currentConversationGeneration: 5,
+      mutationVersion: 10,
+      currentMutationVersion: 10,
+    };
+    const afterSend = {
+      ...pollStarted,
+      currentRequestId: 9,
+      currentMutationVersion: 11,
+    };
+
+    expect(isCurrentConversationRequest(pollStarted)).toBe(true);
+    expect(isCurrentConversationRequest(afterSend)).toBe(false);
+  });
+
+  it("rejects an older refresh when a newer refresh has started", () => {
+    expect(isCurrentConversationRequest({
+      requestId: 12,
+      currentRequestId: 13,
+      conversationGeneration: 1,
+      currentConversationGeneration: 1,
+      mutationVersion: 0,
+      currentMutationVersion: 0,
+    })).toBe(false);
   });
 });
