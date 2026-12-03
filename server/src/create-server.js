@@ -31,11 +31,12 @@ function createApp() {
   const corsOptions = buildCorsOptions(config);
   const io = new Server(server, {
     cors: corsOptions,
+    maxHttpBufferSize: config.socketMaxHttpBufferSize,
   });
 
   app.use(helmet());
   app.use(cors(corsOptions));
-  app.use(express.json());
+  app.use(express.json({ limit: config.jsonBodyLimit }));
   setupSwagger(app, config);
   app.use(async (req, res, next) => {
     if (typeof repositories.ready === "function") {
