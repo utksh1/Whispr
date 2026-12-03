@@ -14,6 +14,8 @@ class FileSystemRepositories {
 
     this.wrapMutation(this.users, ["createUser", "setPublicKey", "setPrivateKeyBackup"]);
     this.wrapMutation(this.messages, ["createMessage", "markTampered"]);
+    this.wrapReads(this.users, ["findById", "findByUsername", "searchUsers", "findPublicKeyById", "getPrivateKeyBackup"]);
+    this.wrapReads(this.messages, ["findConversationByParticipants", "listConversation", "findById", "listConversations"]);
   }
 
   getState() {
@@ -48,6 +50,16 @@ class FileSystemRepositories {
         const pending = this.mutationPromise.then(run, run);
         this.mutationPromise = pending.catch(() => {});
         return pending;
+      };
+    }
+  }
+
+  wrapReads(repository, methods) {
+    for (const method of methods) {
+      const original = repository[method].bind(repository);
+      repository[method] = async (...args) => {
+        await this.mutationPromise;
+        return original(...args);
       };
     }
   }
