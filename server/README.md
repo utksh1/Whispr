@@ -6,6 +6,8 @@ Express/Socket.IO service used by the **`/demo`** route of the existing Whispr r
 
 Node.js, Express, Socket.IO, Zod, Helmet, CORS, dotenv and repository adapters for **filesystem** (configured default), **memory** and **PostgreSQL**. The PostgreSQL adapter contains schema/runtime issues and should not be assumed production-ready.
 
+The filesystem adapter serializes mutations, writes a permission-restricted temporary file, flushes it, and atomically renames it over the data file. A failed write is propagated to the request handler and the in-memory mutation is rolled back; repository reads wait for pending writes. Startup ignores only a missing data file—other read or parse failures stop startup rather than silently starting with empty data.
+
 ## Current routes
 
 | Method | Route | Purpose |
