@@ -34,6 +34,18 @@ function withEnv(overrides, fn) {
     });
 }
 
+test("loadConfig rejects a missing JWT secret", async () => {
+  await withEnv({ JWT_SECRET: "" }, () => {
+    assert.throws(() => loadConfig(), /JWT_SECRET must be explicitly configured/);
+  });
+});
+
+test("loadConfig rejects the development JWT secret", async () => {
+  await withEnv({ JWT_SECRET: "whispr-dev-secret-change-me" }, () => {
+    assert.throws(() => loadConfig(), /JWT_SECRET must be explicitly configured/);
+  });
+});
+
 test("loadConfig applies defaults and normalizes values", async () => {
   await withEnv(
     {
