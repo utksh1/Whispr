@@ -17,7 +17,7 @@ A strict online-only delivery mode can be evaluated later, but cannot replace of
 
 ## Interim production boundary
 
-The only production path in this repository revision is `/app` with Supabase Auth + PostgreSQL RLS/RPC + Supabase Realtime. The Express/Socket.IO service is a local test harness only. Do not deploy it as a second production backend or point production browser traffic at it.
+The only production path in this repository revision is `/app` with Supabase Auth + PostgreSQL RLS + Supabase Realtime. Sensitive atomic operations must use narrowly scoped RPCs; the key-rotation RPC is a pending release gate. The Express/Socket.IO service is a local test harness only. Do not deploy it as a second production backend or point production browser traffic at it.
 
 Authorization for production data must be enforced by PostgreSQL RLS and narrowly scoped RPCs, not by client-side filtering. The companion security migrations for profile privacy, message participants, atomic key rotation and message schema alignment are release gates; validate them on the actual project before enabling a production rollout. See [Production Backend Boundary](./18_Production_Backend_Boundary.md).
 
