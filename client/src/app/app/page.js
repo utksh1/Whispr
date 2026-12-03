@@ -32,7 +32,13 @@ import {
   serializeIdentity,
 } from "@/lib/crypto";
 import { decryptConversationMessages } from "@/lib/chat";
-import {\n  buildScopedStorageKey,\n  clearStoredJson,\n  readStoredIdentity,\n  readStoredJson,\n  writeStoredIdentity,\n} from "@/lib/storage";
+import {
+  buildScopedStorageKey,
+  clearStoredJson,
+  readStoredIdentity,
+  readStoredJson,
+  writeStoredIdentity,
+} from "@/lib/storage";
 import { TopAppBar } from "@/components/ui/TopAppBar";
 import { Sidebar } from "@/components/ui/Sidebar";
 import { ChatWindow } from "@/components/ui/ChatWindow";
@@ -181,7 +187,8 @@ export default function AppSurface() {
   const oauthStateRef = useRef(null);
   const keyPublishAttemptRef = useRef(0);
   const keyPublishTimerRef = useRef(null);
-  const keyPublishInFlightRef = useRef(false);\n  const identitySaveRef = useRef(Promise.resolve());
+  const keyPublishInFlightRef = useRef(false);
+  const identitySaveRef = useRef(Promise.resolve());
   const pathname = usePathname();
   const router = useRouter();
   const isSessionAuthenticated = Boolean(accountUser);
