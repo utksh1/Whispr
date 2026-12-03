@@ -60,7 +60,7 @@ function mapProfile(profile) {
   }
 
   return {
-    ...profile,
+    id: profile.id,
     userId: profile.id,
     username: profile.username,
     usernameLower: profile.username_lower,
@@ -173,14 +173,13 @@ async function createProfile(user, requestedUsername = "") {
         id: authUserId(user),
         username: safeUsername,
         username_lower: safeUsername,
-        email: user.email,
         public_key: "",
         active_public_key_id: "",
         has_public_key: false,
         has_private_key_backup: false,
         updated_at: now,
       })
-      .select()
+      .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
       .single();
 
     if (!error) {
@@ -244,7 +243,7 @@ export function subscribeToSupabaseAuth(onChange) {
 export async function getProfile(userId) {
   const { data, error } = await supabase
     .from("profiles")
-    .select("*")
+    .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
     .eq("id", userId)
     .maybeSingle();
 
@@ -386,7 +385,7 @@ export async function findUserByUsername(username) {
   const safeUsername = normalizeUsername(username);
   const { data, error } = await supabase
     .from("profiles")
-    .select("*")
+    .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
     .eq("username_lower", safeUsername)
     .maybeSingle();
 
@@ -480,7 +479,7 @@ export async function uploadPublicKeyForUser({ user, profile, publicKey, keyId }
       updated_at: now,
     })
     .eq("id", userId)
-    .select()
+    .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
     .single();
 
   if (error) {
