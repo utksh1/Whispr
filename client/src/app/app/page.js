@@ -31,7 +31,7 @@ import {
   hydrateStoredIdentity,
   serializeIdentity,
 } from "@/lib/crypto";
-import { decryptConversationMessages } from "@/lib/chat";
+import { decryptConversationMessages, mergeConversationMessage } from "@/lib/chat";
 import { buildScopedStorageKey, readStoredJson, writeStoredJson } from "@/lib/storage";
 import { TopAppBar } from "@/components/ui/TopAppBar";
 import { Sidebar } from "@/components/ui/Sidebar";
@@ -701,15 +701,9 @@ export default function AppSurface() {
       });
       const [decryptedMessage] = await decryptMessages([savedMessage]);
 
-      setMessages((currentMessages) => {
-        if (currentMessages.some((message) => message.id === decryptedMessage.id)) {
-          return currentMessages;
-        }
-
-        return [...currentMessages, decryptedMessage].sort((left, right) =>
-          left.createdAt.localeCompare(right.createdAt)
-        );
-      });
+      setMessages((currentMessages) =>
+        mergeConversationMessage(currentMessages, decryptedMessage)
+      );
       setMessageDraft("");
     } catch (e) {
       setError(readableSupabaseError(e));
