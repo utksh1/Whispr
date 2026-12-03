@@ -32,7 +32,7 @@ import {
   serializeIdentity,
 } from "@/lib/crypto";
 import { decryptConversationMessages } from "@/lib/chat";
-import { buildScopedStorageKey, readStoredJson, writeStoredJson } from "@/lib/storage";
+import {\n  buildScopedStorageKey,\n  clearStoredJson,\n  readStoredIdentity,\n  readStoredJson,\n  writeStoredIdentity,\n} from "@/lib/storage";
 import { TopAppBar } from "@/components/ui/TopAppBar";
 import { Sidebar } from "@/components/ui/Sidebar";
 import { ChatWindow } from "@/components/ui/ChatWindow";
@@ -181,7 +181,7 @@ export default function AppSurface() {
   const oauthStateRef = useRef(null);
   const keyPublishAttemptRef = useRef(0);
   const keyPublishTimerRef = useRef(null);
-  const keyPublishInFlightRef = useRef(false);
+  const keyPublishInFlightRef = useRef(false);\n  const identitySaveRef = useRef(Promise.resolve());
   const pathname = usePathname();
   const router = useRouter();
   const isSessionAuthenticated = Boolean(accountUser);
@@ -231,13 +231,22 @@ export default function AppSurface() {
             nextProfile = await ensureProfile(user);
           }
 
-          const storedIdentity = readStoredJson(getAccountIdentityStorageKey(user.id));
+          const storageKey = getAccountIdentityStorageKey(user.id);
+          const storedIdentity = await readStoredIdentity(storageKey);
+          const legacyStoredIdentity = readStoredJson(storageKey);
           const legacyIdentity = readStoredJson(LEGACY_APP_IDENTITY_KEY);
+          const identityToMigrate = legacyStoredIdentity ||
+            (canMigrateLegacyIdentity(legacyIdentity, nextProfile) ? legacyIdentity : null);
 
           if (storedIdentity) {
             hydratedIdentity = await hydrateStoredIdentity(storedIdentity);
-          } else if (canMigrateLegacyIdentity(legacyIdentity, nextProfile)) {
-            hydratedIdentity = await hydrateStoredIdentity(legacyIdentity);
+          } else if (identityToMigrate) {
+            hydratedIdentity = await hydrateStoredIdentity(identityToMigrate);
+            await writeStoredIdentity(storageKey, await serializeIdentity(hydratedIdentity));
+            clearStoredJson(storageKey);
+            if (identityToMigrate === legacyIdentity) {
+              clearStoredJson(LEGACY_APP_IDENTITY_KEY);
+            }
           } else {
             hydratedIdentity = await generateLocalIdentity();
           }
@@ -366,9 +375,18 @@ export default function AppSurface() {
 
   useEffect(() => {
     if (!accountUser || !identity.ready || !identity.keyPair) return;
-    serializeIdentity(identity).then(serialized => {
-      writeStoredJson(getAccountIdentityStorageKey(accountUser.id), serialized);
-    });
+
+    const storageKey = getAccountIdentityStorageKey(accountUser.id);
+    identitySaveRef.current = identitySaveRef.current
+      .then(async () => {
+        const serialized = await serializeIdentity(identity);
+        await writeStoredIdentity(storageKey, serialized);
+        clearStoredJson(storageKey);
+      })
+      .catch((storageError) => {
+        console.error("[identity] secure local storage failed", storageError);
+        setError("Your identity could not be saved securely on this device. Do not close this tab until storage is available.");
+      });
   }, [accountUser, identity]);
 
   const syncIdentityBackup = useCallback(async (userId, nextIdentity, password) => {
@@ -624,10 +642,19 @@ export default function AppSurface() {
 
       setAccountUser(result.user);
       setProfile(result.profile);
-      const storedIdentity = readStoredJson(getAccountIdentityStorageKey(result.user.id));
+      const storageKey = getAccountIdentityStorageKey(result.user.id);
+      const storedIdentity = await readStoredIdentity(storageKey);
+      const legacyIdentity = readStoredJson(storageKey);
       const localIdentity = storedIdentity
         ? await hydrateStoredIdentity(storedIdentity)
+        : legacyIdentity
+        ? await hydrateStoredIdentity(legacyIdentity)
         : await generateLocalIdentity();
+
+      if (!storedIdentity && legacyIdentity) {
+        await writeStoredIdentity(storageKey, await serializeIdentity(localIdentity));
+        clearStoredJson(storageKey);
+      }
       const nextIdentity = await restoreBackupIfAvailable(result.user, payload.password, localIdentity);
       setIdentity(nextIdentity);
       await syncIdentityBackup(result.user.id, nextIdentity, payload.password);
