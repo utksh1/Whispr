@@ -13,7 +13,7 @@ const SUPABASE_SECRET_KEY =
 export function isDemoAdminEnabled() {
   const flag = normalizeEnvironmentValue(process.env.ENABLE_DEMO_ADMIN).toLowerCase();
 
-  return process.env.NODE_ENV !== "production" || flag === "true" || flag === "1";
+  return process.env.NODE_ENV !== "production" && (flag === "true" || flag === "1");
 }
 
 export function getSupabaseAdminClient() {
