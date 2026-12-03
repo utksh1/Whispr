@@ -81,6 +81,21 @@ test("production config rejects demo mutation tools", async () => {
   );
 });
 
+test("legacy Express server cannot start in production even with demo tools disabled", async () => {
+  await withEnv(
+    {
+      NODE_ENV: "production",
+      ENABLE_DEMO_TOOLS: "false",
+    },
+    () => {
+      assert.throws(
+        () => loadConfig(),
+        /legacy Express demo server cannot run in production/
+      );
+    }
+  );
+});
+
 test("validate returns parsed data and throws invalid_request", () => {
   const valid = validate(registerSchema, { username: " Alice ", password: "strongpass123" });
   assert.equal(valid.username, "Alice");
