@@ -21,7 +21,7 @@ The default local URL is `http://localhost:3000`.
 
 ## Current environment (LEGACY Supabase; current code only)
 
-Create `client/.env.local` manually (**no tracked `client/.env.example`**):
+Copy `client/.env.example` to `client/.env.local` and replace the Supabase placeholders:
 
 ```dotenv
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
