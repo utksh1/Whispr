@@ -131,6 +131,14 @@ export function readStoredJson(key) {
   }
 }
 
+export function writeStoredJson(key, value) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.localStorage.setItem(key, JSON.stringify(value));
+}
+
 export function clearStoredJson(key) {
   if (typeof window === "undefined") {
     return;
