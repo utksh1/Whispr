@@ -6,7 +6,7 @@
 
 ### Product application: `/app`
 
-The production browser currently calls **Supabase Auth, PostgREST/PostgreSQL and Realtime directly**. `client/src/lib/supabase-chat.js` reads/writes server-retained ciphertext in `messages`; it also accesses `profiles`, `user_keys` and `private_key_backups`. Client-side encryption is implemented in `client/src/lib/crypto.js`. PostgreSQL RLS is the authorization boundary; sensitive multi-row changes should use narrow RPCs. The tracked schema/RLS migrations have known drift and must be applied and verified before a fresh deployment.
+The production browser currently calls **Supabase Auth, PostgREST/PostgreSQL and Realtime directly**. `client/src/lib/supabase-chat.js` reads/writes server-retained ciphertext in `messages`; it also accesses `profiles`, `user_keys` and `private_key_backups`. Client-side encryption is implemented in `client/src/lib/crypto.js`. PostgreSQL RLS is the authorization boundary; sensitive multi-row changes must move to narrow RPCs. The atomic key-rotation RPC is part of the pending migration work, not yet deployed. The tracked schema/RLS migrations have known drift and must be applied and verified before a fresh deployment.
 
 ### Demo application: `/demo`
 
