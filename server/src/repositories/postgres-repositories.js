@@ -636,7 +636,7 @@ function createPostgresRepositories(config) {
 
   const pool = new Pool({
     connectionString: config.databaseUrl,
-    ssl,
+    ssl: buildPostgresSslConfig(config),
   });
 
   const schemaReady = ensureSchema(pool);
@@ -653,4 +653,5 @@ function createPostgresRepositories(config) {
 
 module.exports = {
   createPostgresRepositories,
+  buildPostgresSslConfig,
 };
