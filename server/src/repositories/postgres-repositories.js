@@ -1,4 +1,4 @@
-const crypto = require("node:crypto");
+const crypto = require("node:crypto");\nconst fs = require("node:fs");
 const { Pool } = require("pg");
 const { keyIdFor } = require("../utils/key-id");
 
@@ -622,11 +622,17 @@ function createPostgresRepositories(config) {
     );
   }
 
+  const ssl = {
+    rejectUnauthorized: true,
+  };
+
+  if (config.databaseCaCert) {
+    ssl.ca = fs.readFileSync(config.databaseCaCert, "utf8");
+  }
+
   const pool = new Pool({
     connectionString: config.databaseUrl,
-    ssl: {
-      rejectUnauthorized: false,
-    },
+    ssl,
   });
 
   const schemaReady = ensureSchema(pool);
