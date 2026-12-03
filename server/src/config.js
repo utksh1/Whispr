@@ -42,6 +42,10 @@ function loadConfig() {
     throw new Error("ENABLE_DEMO_TOOLS cannot be enabled in production");
   }
 
+  if (nodeEnv === "production") {
+    throw new Error("The legacy Express demo server cannot run in production");
+  }
+
   // Always allow the server's own origin and 127.0.0.1 for the Swagger UI
   const selfOrigins = [`http://localhost:${port}`, `http://127.0.0.1:${port}`];
   for (const origin of selfOrigins) {
