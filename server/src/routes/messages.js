@@ -181,6 +181,7 @@ function registerMessageRoutes(app, { config, repositories, io }) {
     }
   });
 
+  if (config.enableDemoTools) {
   /**
    * @openapi
    * /messages/{messageId}/tamper:
@@ -234,6 +235,7 @@ function registerMessageRoutes(app, { config, repositories, io }) {
       next(error);
     }
   });
+  }
 }
 
 module.exports = {
