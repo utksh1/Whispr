@@ -106,3 +106,27 @@ test("concurrent mutations are serialized and the final snapshot includes both",
     ["alice", "bob"]
   );
 });
+
+test("message creation rejects instead of acknowledging a failed disk write", async () => {
+  const fakeFs = makeFs({ failWrite: true });
+  const repositories = new FileSystemRepositories("/tmp/whispr/db.json", fakeFs);
+
+  await assert.rejects(
+    repositories.messages.createMessage({
+      senderId: "alice-id",
+      receiverId: "bob-id",
+      senderUsername: "alice",
+      receiverUsername: "bob",
+      ciphertext: "encrypted-message",
+      nonce: "nonce",
+      salt: "salt",
+      version: "v1",
+    }),
+    /disk_write_failed/
+  );
+
+  assert.deepEqual(
+    await repositories.messages.listConversation("alice-id", "bob-id"),
+    []
+  );
+});
