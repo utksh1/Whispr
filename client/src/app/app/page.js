@@ -744,10 +744,12 @@ export default function AppSurface() {
       });
       const [decryptedMessage] = await decryptMessages([savedMessage]);
 
-      if (
-        conversationGeneration !== conversationGenerationRef.current ||
-        targetPeerIdentity !== getPeerIdentity(selectedPeerRef.current)
-      ) {
+      if (!isCurrentConversation({
+        conversationGeneration,
+        currentConversationGeneration: conversationGenerationRef.current,
+        peerIdentity: targetPeerIdentity,
+        currentPeerIdentity: getPeerIdentity(selectedPeerRef.current),
+      })) {
         return;
       }
 
