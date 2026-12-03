@@ -20,7 +20,7 @@ function withEnv(overrides, fn) {
     ENABLE_DEMO_TOOLS: process.env.ENABLE_DEMO_TOOLS,
     STORAGE_DRIVER: process.env.STORAGE_DRIVER,
     STORAGE_PATH: process.env.STORAGE_PATH,
-    DATABASE_URL: process.env.DATABASE_URL,
+    DATABASE_URL: process.env.DATABASE_URL,\n    DATABASE_CA_CERT: process.env.DATABASE_CA_CERT,
     DISABLE_REALTIME: process.env.DISABLE_REALTIME,
   };
 
@@ -48,7 +48,7 @@ test("loadConfig applies defaults and normalizes values", async () => {
       ENABLE_DEMO_TOOLS: "true",
       STORAGE_DRIVER: " filesystem ",
       STORAGE_PATH: " data/my-db.json ",
-      DATABASE_URL: " postgres://localhost/db ",
+      DATABASE_URL: " postgres://localhost/db ",\n      DATABASE_CA_CERT: " /etc/ssl/postgres-ca.pem ",
       DISABLE_REALTIME: "true",
     },
     () => {
@@ -59,7 +59,7 @@ test("loadConfig applies defaults and normalizes values", async () => {
       assert.equal(config.enableDemoTools, true);
       assert.equal(config.storageDriver, "filesystem");
       assert.equal(config.storagePath, "data/my-db.json");
-      assert.equal(config.databaseUrl, "postgres://localhost/db");
+      assert.equal(config.databaseUrl, "postgres://localhost/db");\n      assert.equal(config.databaseCaCert, "/etc/ssl/postgres-ca.pem");
       assert.equal(config.disableRealtime, true);
       assert.ok(config.allowedOrigins.includes("https://a.com"));
       assert.ok(config.allowedOrigins.includes("https://b.com"));
