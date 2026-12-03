@@ -10,10 +10,16 @@ A strict online-only delivery mode can be evaluated later, but cannot replace of
 
 ## Current implementation (as-is)
 
-- `/app`: Next.js client using Supabase Auth, PostgreSQL, and Realtime directly; the current `messages` table retains encrypted chat history. Browser keyring material is serialized into `localStorage`.
-- `/demo`: separate Next.js demo surface backed by Express/Socket.IO, independently issued JWTs and repository adapters (memory, filesystem, Postgres). It does not exercise the same persistence/authentication path as `/app`.
-- These paths are not yet unified. Current encryption uses static browser P-256 ECDH, HKDF-SHA256 and AES-GCM; secure ratcheting and multi-device fanout are not implemented.
-- Existing SQL migrations and application table expectations require reconciliation before deploying a fresh environment.
+- **Production `/app`:** Next.js browser client using Supabase Auth, PostgREST/PostgreSQL, RLS policies, database RPCs for sensitive atomic operations, and Supabase Realtime. Encrypted message history is retained in the Supabase `messages` table. The browser performs message encryption/decryption. Keyring persistence and backup still have known security limitations.
+- **Local-only `/demo`:** opt-in Next.js two-lane harness using a separate Express/Socket.IO service, demo JWTs, and in-memory/filesystem/PostgreSQL repository adapters. It has separate users and storage and is not a production API. The UI is disabled by default and forced off in production; the Express service refuses production startup.
+- **Current crypto:** browser P-256 ECDH, HKDF-SHA256 and AES-GCM. This is not a reviewed asynchronous ratchet; verified peer identity, forward secrecy and multi-device fanout are not implemented.
+- **Database state:** tracked Supabase migrations have historically drifted from client expectations. The reconciliation and security migrations must be applied and tested against both clean and upgraded databases before release. A checked-in migration is not proof that a hosted Supabase project has applied it.
+
+## Interim production boundary
+
+The only production path in this repository revision is `/app` with Supabase Auth + PostgreSQL RLS/RPC + Supabase Realtime. The Express/Socket.IO service is a local test harness only. Do not deploy it as a second production backend or point production browser traffic at it.
+
+Authorization for production data must be enforced by PostgreSQL RLS and narrowly scoped RPCs, not by client-side filtering. The companion security migrations for profile privacy, message participants, atomic key rotation and message schema alignment are release gates; validate them on the actual project before enabling a production rollout. See [Production Backend Boundary](./18_Production_Backend_Boundary.md).
 
 ## Target logical architecture — self-hosted Whispr
 
@@ -143,7 +149,7 @@ No Kafka, Kubernetes, distributed microservice deployment, custom ratchet implem
 
 The Whispr deployment operates its own backend modules, PostgreSQL, self-hosted OIDC provider and private object store. The identity provider retains credential/MFA secrets; Whispr keeps only validated identity mappings and device access policies. Protect internal database, cache and object-store networks; use service-scoped credentials, TLS, audited migrations, backups and tested restores.
 
-The current Supabase-based `/app` and separate Express `/demo` remain **legacy implementation surfaces**, not a permitted long-term split. Replace them through additive migrations and client dual-read; verify old ciphertext/key backup recovery before disabling Supabase. Keep the legacy Supabase schema as evidence until retirement. See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md).
+The current Supabase-backed `/app` is the **interim production implementation**. The Express `/demo` remains a local-only test harness and must not be deployed as a production authority. A future Supabase exit is a separate staged migration: add Whispr-owned auth/controllers/mailbox, recover and verify old identities/key backups/ciphertext, test rollback, and only then retire Supabase. See [Production Backend Boundary](./18_Production_Backend_Boundary.md) and [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md).
 
 ## Required implementation proof
 
