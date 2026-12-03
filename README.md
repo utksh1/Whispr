@@ -6,7 +6,7 @@
 
 Whispr is an open-source messaging application being developed around a **local-first security model**: people control their conversation history on their own devices, while a backend temporarily delivers encrypted messages and manages the minimum operational data needed to keep messaging reliable.
 
-The repository currently contains a **Next.js browser application** whose single production path is `/app` with Supabase Auth, PostgreSQL RLS/RPC and Supabase Realtime, plus a separate **local-only Express/Socket.IO demo harness**. The future architecture replaces Supabase with **Whispr-owned backend controllers**, a reviewed authentication provider, a temporary device-addressed ciphertext mailbox, and protected local storage.
+The repository currently contains a **Next.js browser application** whose single production path is `/app` with Supabase Auth, PostgreSQL RLS and Supabase Realtime. The atomic key-rotation RPC is a pending security migration gate, not yet deployed. A separate **local-only Express/Socket.IO demo harness** is kept outside production. The future architecture replaces Supabase with **Whispr-owned backend controllers**, a reviewed authentication provider, a temporary device-addressed ciphertext mailbox, and protected local storage.
 
 > **Development status:** Whispr is under active development and is **not production-ready**. This README carefully separates **implemented behavior** from **planned design**. The planned cryptography, local-first persistence, self-hosted controllers, and cloud infrastructure must not be treated as shipped or independently audited.
 
