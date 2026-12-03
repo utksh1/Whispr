@@ -136,7 +136,11 @@ export function clearStoredJson(key) {
     return;
   }
 
-  window.localStorage.removeItem(key);
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Secure IndexedDB persistence remains the source of truth.
+  }
 }
 
 export function buildScopedStorageKey(baseKey, scope) {
