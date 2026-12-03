@@ -10,7 +10,7 @@ A strict online-only delivery mode can be evaluated later, but cannot replace of
 
 ## Current implementation (as-is)
 
-- **Production `/app`:** Next.js browser client using Supabase Auth, PostgREST/PostgreSQL, RLS policies, database RPCs for sensitive atomic operations, and Supabase Realtime. Encrypted message history is retained in the Supabase `messages` table. The browser performs message encryption/decryption. Keyring persistence and backup still have known security limitations.
+- **Production `/app`:** Next.js browser client using Supabase Auth, PostgREST/PostgreSQL, RLS policies, and Supabase Realtime. The atomic key-rotation RPC is a pending security migration gate, not yet part of the current main-branch client. Encrypted message history is retained in the Supabase `messages` table. The browser performs message encryption/decryption. Keyring persistence and backup still have known security limitations.
 - **Local-only `/demo`:** opt-in Next.js two-lane harness using a separate Express/Socket.IO service, demo JWTs, and in-memory/filesystem/PostgreSQL repository adapters. It has separate users and storage and is not a production API. The UI is disabled by default and forced off in production; the Express service refuses production startup.
 - **Current crypto:** browser P-256 ECDH, HKDF-SHA256 and AES-GCM. This is not a reviewed asynchronous ratchet; verified peer identity, forward secrecy and multi-device fanout are not implemented.
 - **Database state:** tracked Supabase migrations have historically drifted from client expectations. The reconciliation and security migrations must be applied and tested against both clean and upgraded databases before release. A checked-in migration is not proof that a hosted Supabase project has applied it.
