@@ -33,7 +33,7 @@ Health: `curl http://localhost:4000/health`.
 
 **Warning:** `server/src/config.js` currently supplies a **predictable default `JWT_SECRET`** if unset; `server/.env.example` also has a placeholder secret and enables demo tools. Do **not** expose this server publicly until secrets are fail-closed and isolated demo capabilities are disabled.
 
-Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
+Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL`, optional `DATABASE_CA_CERT` (path to a PEM CA bundle), and `DISABLE_REALTIME`. PostgreSQL connections always verify the server certificate and hostname. Use a CA bundle issued by your database provider when it is not trusted by the system CA store; an invalid/untrusted certificate must fail the connection. Do not disable verification to work around certificate errors.
 
 Tests:
 
