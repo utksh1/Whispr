@@ -5,7 +5,7 @@
 
 ## Decision
 
-Whispr has one production messaging path today: the Next.js **`/app`** backed by **Supabase Auth, PostgreSQL/PostgREST with Row Level Security, database RPCs for sensitive atomic operations, and Supabase Realtime**.
+Whispr has one production messaging path today: the Next.js **`/app`** backed by **Supabase Auth, PostgreSQL/PostgREST with Row Level Security, and Supabase Realtime**. Sensitive atomic operations must use narrowly scoped database RPCs; the key-rotation RPC is a pending release gate.
 
 The Express/Socket.IO service under `server/` is a **local-only demo/test harness**. It is not a second production API, identity provider, or source of truth. The `/demo` UI is disabled by default, requires an explicit development-only flag, and is always disabled in production. The Express service refuses to start when `NODE_ENV=production`.
 
