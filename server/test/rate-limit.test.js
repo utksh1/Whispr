@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const { createServer } = require("../src/create-server");
 const { createRateLimiter } = require("../src/middleware/rate-limit");
 
 test("rate limiter allows requests up to the configured limit", () => {
@@ -68,4 +70,44 @@ test("middleware returns a consistent 429 response and retry header", () => {
   assert.equal(headers["RateLimit-Limit"], "1");
   assert.equal(headers["RateLimit-Remaining"], "0");
   assert.equal(headers["Retry-After"], "5");
+});
+
+test("HTTP JSON bodies above the configured limit return 413", async () => {
+  const old = {
+    jsonBodyLimit: process.env.JSON_BODY_LIMIT,
+    storageDriver: process.env.STORAGE_DRIVER,
+    jwtSecret: process.env.JWT_SECRET,
+  };
+  process.env.JSON_BODY_LIMIT = "32b";
+  process.env.STORAGE_DRIVER = "memory";
+  process.env.JWT_SECRET = "test-only-whispr-secret-0123456789";
+
+  const { server } = await createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "alice", password: "strongpass123" }),
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 413);
+    assert.deepEqual(body, { error: "payload_too_large" });
+  } finally {
+    server.close();
+    for (const [key, value] of Object.entries({
+      JSON_BODY_LIMIT: old.jsonBodyLimit,
+      STORAGE_DRIVER: old.storageDriver,
+      JWT_SECRET: old.jwtSecret,
+    })) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  }
 });
