@@ -192,3 +192,18 @@ export function connectRealtime({
 
   return socket;
 }
+
+
+export function mergeConversationMessage(messages, incomingMessage) {
+  const nextMessages = new Map(
+    messages.map((message) => [message.id, message])
+  );
+
+  if (incomingMessage?.id && !nextMessages.has(incomingMessage.id)) {
+    nextMessages.set(incomingMessage.id, incomingMessage);
+  }
+
+  return Array.from(nextMessages.values()).sort((left, right) =>
+    left.createdAt.localeCompare(right.createdAt)
+  );
+}
