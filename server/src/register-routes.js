@@ -55,16 +55,8 @@ function registerRoutes(app, { config, repositories, io }) {
     windowMs: config.authRateWindowMs,
     keyFn: (req) => getClientIp(req),
   });
-  const authAccountLimit = createRateLimiter({
-    limit: config.authRateLimit,
-    windowMs: config.authRateWindowMs,
-    keyFn: (req) =>
-      typeof req.body?.username === "string"
-        ? req.body.username.trim().toLowerCase()
-        : "unknown",
-  });
-  app.use("/auth/register", authLimit.middleware, authAccountLimit.middleware);
-  app.use("/auth/login", authLimit.middleware, authAccountLimit.middleware);
+  app.use("/auth/register", authLimit.middleware);
+  app.use("/auth/login", authLimit.middleware);
 
   registerAuthRoutes(app, { config, repositories });
 
