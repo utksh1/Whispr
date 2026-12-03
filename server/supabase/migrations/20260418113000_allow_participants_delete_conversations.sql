@@ -5,4 +5,4 @@ create policy "messages_delete_participants"
   on public.messages
   for delete
   to authenticated
-  using (auth.uid() = sender_id or auth.uid() = receiver_id);
+  using (auth.uid() = sender_id or auth.uid() = any(participant_ids));

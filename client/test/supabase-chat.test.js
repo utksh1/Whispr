@@ -147,34 +147,11 @@ describe("supabase chat helpers", () => {
     expect(successfulInsert.insert).toHaveBeenCalled();
   });
 
-  it("registers with email/password, logs in, and creates the profile", async () => {
-    authMock.signUp.mockResolvedValueOnce({ error: null });
-    authMock.signInWithPassword.mockResolvedValueOnce({
-      data: {
-        user: {
-          id: "user-2",
-          email: "eve@example.com",
-          user_metadata: { username: "eve-user" },
-        },
-      },
+  it("registers with email/password and returns a pending confirmation state", async () => {
+    authMock.signUp.mockResolvedValueOnce({
+      data: { user: { id: "user-2", email: "eve@example.com", user_metadata: { username: "eve-user" } }, session: null },
       error: null,
     });
-
-    const insertBuilder = makeBuilder({
-      data: {
-        id: "user-2",
-        username: "eve-user",
-        username_lower: "eve-user",
-        email: "eve@example.com",
-        public_key: "",
-        active_public_key_id: "",
-        has_public_key: false,
-        has_private_key_backup: false,
-        updated_at: "2026-04-18T00:00:00.000Z",
-      },
-      error: null,
-    });
-    fromMock.mockReturnValueOnce(insertBuilder);
 
     const { registerWithSupabase } = await import("../src/lib/supabase-chat");
     const result = await registerWithSupabase({
@@ -183,20 +160,49 @@ describe("supabase chat helpers", () => {
       username: "eve user",
     });
 
-    expect(authMock.signUp).toHaveBeenCalled();
-    expect(authMock.signInWithPassword).toHaveBeenCalledWith({
+    expect(result).toMatchObject({
+      requiresEmailConfirmation: true,
       email: "eve@example.com",
-      password: "super-secret",
+      profile: null,
     });
-    expect(result.profile.username).toBe("eve-user");
+    expect(authMock.signInWithPassword).not.toHaveBeenCalled();
+    expect(fromMock).not.toHaveBeenCalled();
+    expect(authMock.signUp).toHaveBeenCalledWith(expect.objectContaining({
+      options: expect.objectContaining({
+        emailRedirectTo: expect.stringContaining("/auth/callback?next=%2Fapp"),
+      }),
+    }));
   });
 
-  it("starts Google OAuth with the /app callback", async () => {
-    global.window = {
-      location: {
-        origin: "https://whispr-client-utksh1.vercel.app",
+  it("registers immediately when Supabase returns a session", async () => {
+    authMock.signUp.mockResolvedValueOnce({
+      data: {
+        user: { id: "user-2", email: "eve@example.com", user_metadata: { username: "eve-user" } },
+        session: { user: { id: "user-2", email: "eve@example.com" } },
       },
-    };
+      error: null,
+    });
+    const profileBuilder = makeBuilder({ data: null, error: null });
+    const insertBuilder = makeBuilder({
+      data: {
+        id: "user-2", username: "eve-user", username_lower: "eve-user", email: "eve@example.com",
+        public_key: "", active_public_key_id: "", has_public_key: false,
+        has_private_key_backup: false, updated_at: "2026-04-18T00:00:00.000Z",
+      },
+      error: null,
+    });
+    fromMock.mockReturnValueOnce(profileBuilder).mockReturnValueOnce(insertBuilder);
+
+    const { registerWithSupabase } = await import("../src/lib/supabase-chat");
+    const result = await registerWithSupabase({ email: "eve@example.com", password: "secret", username: "eve" });
+
+    expect(result.requiresEmailConfirmation).toBe(false);
+    expect(result.profile.username).toBe("eve-user");
+    expect(authMock.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("starts Google OAuth at the canonical callback", async () => {
+    global.window = { location: { origin: "https://preview.vercel.app" } };
     authMock.signInWithOAuth.mockResolvedValueOnce({ error: null });
 
     const { loginWithGoogle } = await import("../src/lib/supabase-chat");
@@ -204,10 +210,18 @@ describe("supabase chat helpers", () => {
 
     expect(authMock.signInWithOAuth).toHaveBeenCalledWith({
       provider: "google",
-      options: {
-        redirectTo: "https://whispr-client-utksh1.vercel.app/app?oauth=google",
-      },
+      options: { redirectTo: "https://whispr-messenger.vercel.app/auth/callback?next=%2Fapp" },
     });
+  });
+
+  it("exchanges auth callback codes and surfaces provider errors", async () => {
+    authMock.exchangeCodeForSession = vi.fn().mockResolvedValueOnce({ data: { session: { access_token: "token" } }, error: null });
+    const { completeAuthCallback } = await import("../src/lib/supabase-chat");
+    await expect(completeAuthCallback("https://whispr-messenger.vercel.app/auth/callback?code=abc"))
+      .resolves.toMatchObject({ access_token: "token" });
+    expect(authMock.exchangeCodeForSession).toHaveBeenCalledWith("abc");
+    await expect(completeAuthCallback("https://whispr-messenger.vercel.app/auth/callback?error=access_denied&error_description=Denied"))
+      .rejects.toThrow("Denied");
   });
 
   it("lists users, filters current user, and preserves key metadata", async () => {
@@ -304,6 +318,14 @@ describe("supabase chat helpers", () => {
         version: "v1",
       },
     });
+
+    expect(insertBuilder.insert).toHaveBeenCalledWith(expect.objectContaining({
+      sender_id: "self-id",
+      receiver_id: "peer-id",
+      conversation_key: "peer-id_self-id",
+      ciphertext: "cipher",
+    }));
+    expect(insertBuilder.insert.mock.calls[0][0]).not.toHaveProperty("conversation_id_old");
 
     await expect(listConversationMessages("self-id", "peer-id")).resolves.toEqual([
       {

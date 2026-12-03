@@ -1,4 +1,7 @@
 import { supabase } from "./supabase";
+import { normalizeEnvironmentValue } from "./env";
+
+const APP_ORIGIN = normalizeEnvironmentValue(process.env.NEXT_PUBLIC_APP_URL).replace(/\/$/, "") || "https://whispr-messenger.vercel.app";
 
 function normalizeUsername(value) {
   return value.trim().toLowerCase().replace(/\s+/g, "-");
@@ -267,11 +270,13 @@ export async function ensureProfile(user, username = "") {
 
 export async function registerWithSupabase({ email, password, username }) {
   const safeUsername = normalizeUsername(username);
+  const emailRedirectTo = `${APP_ORIGIN}/auth/callback?next=%2Fapp`;
 
-  const { error: signUpError } = await supabase.auth.signUp({
+  const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
+      ...(emailRedirectTo ? { emailRedirectTo } : {}),
       data: {
         username: safeUsername,
         full_name: safeUsername,
@@ -279,23 +284,23 @@ export async function registerWithSupabase({ email, password, username }) {
     },
   });
 
-  if (signUpError) {
-    throw signUpError;
+  if (error) {
+    throw error;
   }
 
-  const { data: loginData, error: loginError } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
-
-  if (loginError) {
-    throw loginError;
+  if (!data.session) {
+    return {
+      requiresEmailConfirmation: true,
+      email,
+      user: normalizeAuthUser(data.user),
+      profile: null,
+    };
   }
 
-  const user = normalizeAuthUser(loginData.user);
-  const profile = await createProfile(user, safeUsername);
+  const user = normalizeAuthUser(data.user || data.session.user);
+  const profile = await ensureProfile(user, safeUsername);
 
-  return { user, profile };
+  return { requiresEmailConfirmation: false, user, profile };
 }
 
 export async function loginWithSupabase({ email, password }) {
@@ -315,23 +320,49 @@ export async function loginWithSupabase({ email, password }) {
 }
 
 export async function loginWithGoogle() {
-  const appUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/app?oauth=google`
-      : undefined;
-
   const { error } = await supabase.auth.signInWithOAuth({
     provider: "google",
-    options: appUrl
-      ? {
-          redirectTo: appUrl,
-        }
-      : undefined,
+    options: {
+      redirectTo: `${APP_ORIGIN}/auth/callback?next=%2Fapp`,
+    },
   });
 
   if (error) {
     throw error;
   }
+}
+
+export async function completeAuthCallback(url) {
+  const callbackUrl = new URL(url);
+  const callbackError = callbackUrl.searchParams.get("error_description") || callbackUrl.searchParams.get("error");
+
+  if (callbackError) {
+    throw new Error(callbackError.replace(/\+/g, " "));
+  }
+
+  const code = callbackUrl.searchParams.get("code");
+  if (code) {
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    if (!error && data.session) {
+      return data.session;
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData?.session) {
+      return sessionData.session;
+    }
+
+    throw error || new Error("auth_callback_session_missing");
+  }
+
+  const { data, error } = await supabase.auth.getSession();
+  if (error) {
+    throw error;
+  }
+  if (!data.session) {
+    throw new Error("auth_callback_session_missing");
+  }
+  return data.session;
 }
 
 export async function logoutFromSupabase() {
@@ -605,7 +636,7 @@ export async function deleteConversationMessages(selfUserId, peerUserId) {
   }
 }
 
-export function subscribeToSupabaseMessages(onChange) {
+export function subscribeToSupabaseMessages(onChange, onStatusChange = () => {}) {
   const channel = supabase
     .channel("whispr-messages")
     .on(
@@ -617,7 +648,9 @@ export function subscribeToSupabaseMessages(onChange) {
       },
       onChange
     )
-    .subscribe();
+    .subscribe((status, error) => {
+      onStatusChange(status, error);
+    });
 
   return () => {
     supabase.removeChannel(channel);

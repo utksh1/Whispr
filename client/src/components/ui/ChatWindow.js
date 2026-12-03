@@ -13,6 +13,7 @@ export function ChatWindow({
   isBusy,
   canSend = false,
   isDeletingConversation = false,
+  error = "",
 }) {
   const scrollRef = useRef(null);
 
@@ -128,6 +129,11 @@ export function ChatWindow({
         onSubmit={onSendMessage}
         className="bg-surface z-10"
       >
+        {error ? (
+          <p role="alert" className="border-t border-red-500/20 bg-red-950/10 px-6 py-3 text-sm text-red-700">
+            Message not sent: {error}
+          </p>
+        ) : null}
         <div className="flex items-center gap-4 bg-surface px-6 py-4 border-t border-outline-variant/20 focus-within:bg-surface-container-low transition-all">
           <label className="text-outline cursor-pointer hover:text-on-surface transition-colors" aria-label="Add attachment">
             <Icon name="add" className="text-2xl" />

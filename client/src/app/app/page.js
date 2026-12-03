@@ -31,7 +31,7 @@ import {
   hydrateStoredIdentity,
   serializeIdentity,
 } from "@/lib/crypto";
-import { decryptConversationMessages } from "@/lib/chat";
+import { decryptConversationMessages, mergeMessagesById } from "@/lib/chat";
 import { buildScopedStorageKey, readStoredJson, writeStoredJson } from "@/lib/storage";
 import { TopAppBar } from "@/components/ui/TopAppBar";
 import { Sidebar } from "@/components/ui/Sidebar";
@@ -158,6 +158,7 @@ export default function AppSurface() {
   const KEY_PUBLISH_ERROR_PREFIX =
     "Whispr signed you in, but it could not publish your public key yet.";
   const MAX_KEY_PUBLISH_ATTEMPTS = 3;
+  const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState("");
   const [authMode, setAuthMode] = useState("login");
   const [formState, setFormState] = useState(INITIAL_AUTH_FORM);
   const [accountUser, setAccountUser] = useState(null);
@@ -174,6 +175,7 @@ export default function AppSurface() {
   const [isBooting, setIsBooting] = useState(true);
   const [isPublishingKey, setIsPublishingKey] = useState(false);
   const [isDeletingConversation, setIsDeletingConversation] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState("connecting");
   const selectedPeerRef = useRef(null);
   const accountUserRef = useRef(null);
   const profileRef = useRef(null);
@@ -208,6 +210,10 @@ export default function AppSurface() {
     let cancelled = false;
     async function boot() {
       try {
+        const callbackError =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("auth_error")
+            : null;
         const oauthState =
           typeof window !== "undefined"
             ? new URLSearchParams(window.location.search).get("oauth")
@@ -216,6 +222,13 @@ export default function AppSurface() {
         oauthStateRef.current = oauthState;
 
         const user = await getCurrentSupabaseUser();
+        if (callbackError) {
+          setError(callbackError);
+          setStatus("Authentication could not be completed.");
+          setAccountUser(null);
+          setProfile(null);
+          return;
+        }
         let hydratedIdentity = emptyIdentity();
         let nextProfile = null;
 
@@ -548,7 +561,7 @@ export default function AppSurface() {
           return result.publicKey;
         },
       });
-      setMessages(decryptedMessages);
+      setMessages((currentMessages) => mergeMessagesById(currentMessages, decryptedMessages));
     } catch (requestError) {
       setError(readableSupabaseError(requestError));
     }
@@ -560,7 +573,12 @@ export default function AppSurface() {
 
   useEffect(() => {
     if (!accountUser) return undefined;
-    const unsubscribeMessages = subscribeToSupabaseMessages(() => refreshConversation());
+    const unsubscribeMessages = subscribeToSupabaseMessages(
+      () => refreshConversation(),
+      (status) => {
+        setRealtimeStatus(status.toLowerCase());
+      }
+    );
     const unsubscribeProfiles = subscribeToSupabaseProfiles(() => refreshContacts());
     
     // Fallback polling for extra reliability
@@ -616,6 +634,13 @@ export default function AppSurface() {
       const result = authMode === "register"
         ? await registerWithSupabase(payload)
         : await loginWithSupabase(payload);
+
+      if (result.requiresEmailConfirmation) {
+        setPendingConfirmationEmail(result.email);
+        setStatus("Check your inbox to confirm your email address.");
+        return;
+      }
+
       console.info("[auth] authentication succeeded", {
         mode: authMode,
         userId: result.user?.id,
@@ -688,12 +713,26 @@ export default function AppSurface() {
         senderIdentity: currentIdentity,
         receiverPublicKey: receiver.publicKey,
       });
-      await createEncryptedMessage({
+      const savedMessage = await createEncryptedMessage({
         sender: accountUserRef.current,
         senderProfile: currentProfile,
         receiver,
         encryptedMessage,
       });
+      const [decryptedMessage] = await decryptConversationMessages({
+        messages: [savedMessage],
+        selfUsername: currentProfile.username,
+        selfIdentity: currentIdentity,
+        resolvePublicKey: async ({ username, keyId }) => {
+          if (keyId) {
+            const result = await getPublicKeyById(keyId);
+            return result.publicKey;
+          }
+          const result = await getActivePublicKey(username);
+          return result.publicKey;
+        },
+      });
+      setMessages((currentMessages) => mergeMessagesById(currentMessages, [decryptedMessage]));
       setMessageDraft("");
     } catch (e) {
       setError(readableSupabaseError(e));
@@ -761,7 +800,31 @@ export default function AppSurface() {
 
   return (
     <main className="h-screen w-full flex flex-col overflow-hidden bg-surface text-on-surface">
-      {isBooting ? (
+        {pendingConfirmationEmail ? (
+          <section className="relative flex min-h-screen items-center justify-center overflow-hidden px-6 py-12 text-white">
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(20,184,166,0.18),_transparent_32%),linear-gradient(180deg,_#071827,_#020817_68%)]" />
+            <div className="relative z-10 w-full max-w-lg rounded-3xl border border-white/10 bg-white/5 p-8 text-center shadow-2xl backdrop-blur-xl">
+              <p className="text-xs uppercase tracking-[0.35em] text-cyan-300">Whispr</p>
+              <h1 className="mt-5 text-3xl font-semibold">Check your email</h1>
+              <p className="mt-4 text-sm leading-7 text-slate-300">
+                We sent a confirmation link to <strong className="text-white">{pendingConfirmationEmail}</strong>.
+                Open it to verify your address and finish creating your account. You are not signed in yet.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingConfirmationEmail("");
+                  setAuthMode("login");
+                  setError("");
+                }}
+                className="mt-7 rounded-full bg-slate-100 px-6 py-3 text-sm font-semibold uppercase tracking-wider text-emerald-950"
+              >
+                Back to login
+              </button>
+            </div>
+          </section>
+        ) : isBooting ? (
+
         <section className="flex min-h-screen items-center justify-center bg-[radial-gradient(circle_at_top,_rgba(20,184,166,0.18),_transparent_32%),linear-gradient(180deg,_#071827,_#020817_68%)] px-6 text-slate-100">
           <div className="text-center">
             <p className="text-xs uppercase tracking-[0.35em] text-cyan-300">Whispr</p>
@@ -1055,6 +1118,7 @@ export default function AppSurface() {
                   isIdentityPublicKeyUploaded(identity, profile)
               )}
               isDeletingConversation={isDeletingConversation}
+              error={screenError}
             />
           </main>
           <BottomNavBar />

@@ -1,6 +1,18 @@
 import { createSocketClient } from "./api";
 import { decryptMessage, findIdentityKey } from "./crypto";
 
+export function mergeMessagesById(currentMessages, incomingMessages) {
+  const messagesById = new Map(currentMessages.map((message) => [message.id, message]));
+  incomingMessages.forEach((message) => {
+    if (message.id) {
+      messagesById.set(message.id, message);
+    }
+  });
+  return Array.from(messagesById.values()).sort(
+    (left, right) => new Date(left.createdAt || 0).getTime() - new Date(right.createdAt || 0).getTime()
+  );
+}
+
 function uniqueValues(values) {
   return Array.from(new Set(values.filter(Boolean)));
 }
