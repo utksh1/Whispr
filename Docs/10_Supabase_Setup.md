@@ -1,6 +1,6 @@
-# Whispr — Legacy Supabase Setup and Decommissioning
+# Whispr — Current Supabase Setup and Future Decommissioning
 
- > **CURRENT INTERIM PRODUCTION PATH / MIGRATION REFERENCE.** The existing `/app` uses Supabase Auth, PostgreSQL/PostgREST with RLS, RPCs and Realtime. The future self-hosted Whispr target removes that dependency, but it is not implemented. These instructions describe the current product path and preserve a safe migration/rollback reference. No live migration or deletion has been executed.
+> **CURRENT INTERIM PRODUCTION PATH / MIGRATION REFERENCE.** The existing `/app` uses Supabase Auth, PostgreSQL/PostgREST with RLS, RPCs and Realtime. The future self-hosted Whispr target removes that dependency, but it is not implemented. These instructions describe the current product path and preserve a safe migration/rollback reference. No live migration or deletion has been executed.
 
 ## What is being replaced
 
@@ -82,11 +82,11 @@ Legacy Supabase credentials and storage are retained only for authorized history
 6. **Client migration:** read legacy ciphertext through authorized old access, decrypt on device, write encrypted local history; checkpoint safely. Switch **new** sends to the Whispr mailbox after user/device verification. Avoid uncontrolled dual writes.
 7. **Controlled retirement:** keep old environment read-only during a defined rollback period; audit recovery and missing-data cases; then revoke Supabase connections/keys and delete data only after authorized retention/export/recovery requirements are satisfied.
 
-Run nonparticipant/unauthorized device tests against the **new controller layer**. The old RLS policies are part of migration risk analysis, not a substitute for backend authorization. A privileged database client can bypass RLS; there is no direct database endpoint in the target client.
+Run nonparticipant/unauthorized device tests against the **new controller layer**. For the current `/app`, RLS and narrowly scoped database RPCs are the production authorization boundary and must be tested for every table/operation. For the future self-hosted client, server controllers will replace browser-direct PostgREST access; a privileged database client can bypass RLS and must remain server-only.
 
 ## Existing demo and privileged APIs
 
-The Express `/demo` JWT issuer remains distinct from current Supabase product Auth. Its predictable default JWT secret is a release blocker; don't reuse its login controller unchanged. The Next.js `/api/admin` privileged demo route lacks expected authentication/authorization. Remove or isolate these demo tools before public access.
+The Express `/demo` JWT issuer remains distinct from current Supabase product Auth and is local-only; its predictable fallback JWT secret remains a reason not to expose it publicly. The Express service refuses production startup. The privileged Next.js `/api/admin` demo route is denied in production regardless of its flag; if enabled locally, keep it on localhost with disposable data.
 
 ## References and next actions
 
