@@ -54,6 +54,16 @@ function loadConfig() {
     storagePath: normalizeString(process.env.STORAGE_PATH, "data/db.json"),
     databaseUrl: normalizeString(process.env.DATABASE_URL),
     disableRealtime: parseBoolean(process.env.DISABLE_REALTIME),
+    authRateLimit: parsePositiveInteger(process.env.AUTH_RATE_LIMIT, 10),
+    authRateWindowMs: parsePositiveInteger(process.env.AUTH_RATE_WINDOW_MS, 15 * 60 * 1000),
+    userSearchRateLimit: parsePositiveInteger(process.env.USER_SEARCH_RATE_LIMIT, 60),
+    userSearchRateWindowMs: parsePositiveInteger(process.env.USER_SEARCH_RATE_WINDOW_MS, 60 * 1000),
+    messageRateLimit: parsePositiveInteger(process.env.MESSAGE_RATE_LIMIT, 30),
+    messageRateWindowMs: parsePositiveInteger(process.env.MESSAGE_RATE_WINDOW_MS, 60 * 1000),
+    socketHandshakeRateLimit: parsePositiveInteger(process.env.SOCKET_HANDSHAKE_RATE_LIMIT, 20),
+    socketHandshakeRateWindowMs: parsePositiveInteger(process.env.SOCKET_HANDSHAKE_RATE_WINDOW_MS, 60 * 1000),
+    jsonBodyLimit: normalizeString(process.env.JSON_BODY_LIMIT, "64kb"),
+    socketMaxHttpBufferSize: parsePositiveInteger(process.env.SOCKET_MAX_HTTP_BUFFER_SIZE, 1024 * 1024),
   };
 }
 
