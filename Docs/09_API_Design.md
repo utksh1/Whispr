@@ -6,11 +6,11 @@
 
 ### Product application: `/app`
 
-The browser currently calls **Supabase Auth, Postgres and Realtime directly**. `client/src/lib/supabase-chat.js` reads/writes server-retained ciphertext in `messages`; it also accesses `profiles`, `user_keys` and `private_key_backups`. Client-side encryption is implemented in `client/src/lib/crypto.js`. Database-column expectations in this client are not fully reconciled with the committed migrations.
+The production browser currently calls **Supabase Auth, PostgREST/PostgreSQL and Realtime directly**. `client/src/lib/supabase-chat.js` reads/writes server-retained ciphertext in `messages`; it also accesses `profiles`, `user_keys` and `private_key_backups`. Client-side encryption is implemented in `client/src/lib/crypto.js`. PostgreSQL RLS is the authorization boundary; sensitive multi-row changes should use narrow RPCs. The tracked schema/RLS migrations have known drift and must be applied and verified before a fresh deployment.
 
 ### Demo application: `/demo`
 
-The separate Express/Socket.IO service implements these endpoints:
+The Express/Socket.IO service is a **local-only demo harness**, not a production API. The `/demo` page is disabled unless `NEXT_PUBLIC_ENABLE_DEMO_SURFACE=true` in development and is always disabled in production. The Express service refuses startup under `NODE_ENV=production`. When explicitly enabled locally, it implements these endpoints:
 
 | Method | Path | Current intent |
 | --- | --- | --- |
@@ -25,9 +25,9 @@ The separate Express/Socket.IO service implements these endpoints:
 | GET | `/conversations/:peerUsername/messages` | Retrieve retained encrypted history |
 | POST | `/messages/:messageId/tamper` | Demo-only ciphertext corruption |
 
-Demo Socket.IO currently uses a JWT at connection and `message:receive` / `message:tampered` events. Authentication, persistence and user IDs are **not interchangeable** with the `/app` Supabase path. Demo routes are not the target mailbox protocol.
+Demo Socket.IO uses a separate demo JWT at connection and `message:receive` / `message:tampered` events. Authentication, persistence and user IDs are **not interchangeable** with the `/app` Supabase path. `ENABLE_DEMO_TOOLS` defaults to false; the tamper route is registered only when explicitly enabled. The privileged Next.js `/api/admin` route is denied in production regardless of its demo flag. Demo routes are not the target mailbox protocol.
 
-**Security blockers:** demo JWT accepts a predictable fallback when unset; privileged Next.js demo admin APIs may be enabled without authorization; demo tamper feature must be isolated. Neither should be exposed in production.
+**Security/release gates:** the local demo JWT currently has a predictable fallback until the fail-closed secret change is merged; never expose the Express demo server publicly. Demo admin/tamper capabilities are local-only and production-disabled. The production Supabase RLS/RPC migrations still require clean-database, upgraded-database and hosted-project validation.
 
 ## Target replacement: self-hosted Whispr controllers (NOT IMPLEMENTED)
 
