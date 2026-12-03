@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { createServer } = require("../src/create-server");
 const { createRateLimiter } = require("../src/middleware/rate-limit");
+const { registerRoutes } = require("../src/register-routes");
 
 test("rate limiter allows requests up to the configured limit", () => {
   const limiter = createRateLimiter({
@@ -160,4 +161,68 @@ test("HTTP JSON bodies above the configured limit return 413", async () => {
       }
     }
   }
+});
+
+
+test("unauthenticated auth attempts are isolated by source IP, not submitted username", () => {
+  const loginMiddlewares = [];
+  const app = {
+    get() {},
+    post() {},
+    put() {},
+    use(...args) {
+      if (args[0] === "/auth/login") {
+        loginMiddlewares.push(...args.slice(1));
+      }
+    },
+  };
+  const config = {
+    authRateLimit: 1,
+    authRateWindowMs: 60000,
+    userSearchRateLimit: 10,
+    userSearchRateWindowMs: 60000,
+    messageRateLimit: 10,
+    messageRateWindowMs: 60000,
+    storageDriver: "memory",
+  };
+
+  registerRoutes(app, { config, repositories: {}, io: null });
+
+  assert.equal(loginMiddlewares.length, 1);
+  const loginLimit = loginMiddlewares[0];
+  const createResponse = () => {
+    const result = { status: 200, body: null, headers: {} };
+    return {
+      result,
+      setHeader(name, value) {
+        result.headers[name] = value;
+      },
+      status(value) {
+        result.status = value;
+        return this;
+      },
+      json(value) {
+        result.body = value;
+        return this;
+      },
+    };
+  };
+  const attempt = (ip) => {
+    const response = createResponse();
+    let nextCalled = false;
+
+    loginLimit(
+      { ip, body: { username: "victim-account" } },
+      response,
+      () => {
+        nextCalled = true;
+      }
+    );
+
+    return { ...response.result, nextCalled };
+  };
+
+  assert.equal(attempt("198.51.100.10").nextCalled, true);
+  assert.equal(attempt("203.0.113.20").nextCalled, true);
+  assert.equal(attempt("198.51.100.10").status, 429);
 });
