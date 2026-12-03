@@ -53,6 +53,7 @@ function loadConfig() {
     storageDriver: normalizeString(process.env.STORAGE_DRIVER, "filesystem"),
     storagePath: normalizeString(process.env.STORAGE_PATH, "data/db.json"),
     databaseUrl: normalizeString(process.env.DATABASE_URL),
+    databaseCaCert: normalizeString(process.env.DATABASE_CA_CERT),
     disableRealtime: parseBoolean(process.env.DISABLE_REALTIME),
   };
 }
