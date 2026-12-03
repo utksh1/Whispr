@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isCurrentConversation,
   isCurrentConversationRequest,
   mergeConversationMessage,
 } from "../src/lib/chat";
@@ -56,8 +57,18 @@ describe("conversation request concurrency", () => {
       currentConversationGeneration: 3,
     };
 
-    expect(isCurrentConversationRequest(sendStarted)).toBe(true);
-    expect(isCurrentConversationRequest(afterSwitch)).toBe(false);
+    expect(isCurrentConversation({
+      conversationGeneration: sendStarted.conversationGeneration,
+      currentConversationGeneration: sendStarted.currentConversationGeneration,
+      peerIdentity: "peer-a",
+      currentPeerIdentity: "peer-a",
+    })).toBe(true);
+    expect(isCurrentConversation({
+      conversationGeneration: afterSwitch.conversationGeneration,
+      currentConversationGeneration: afterSwitch.currentConversationGeneration,
+      peerIdentity: "peer-a",
+      currentPeerIdentity: "peer-b",
+    })).toBe(false);
   });
 
   it("rejects a poll that started before a local send committed", () => {
