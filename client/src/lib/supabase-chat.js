@@ -569,7 +569,7 @@ export async function createEncryptedMessage({
       tampered: false,
       created_at: now,
     })
-    .select()
+    .select("id, conversation_key, sender_key_id, receiver_key_id, sender_username, receiver_username, ciphertext, nonce, salt, version, created_at, tampered")
     .single();
 
   if (error) {
@@ -582,7 +582,7 @@ export async function createEncryptedMessage({
 export async function listConversationMessages(selfUserId, peerUserId) {
   const { data, error } = await supabase
     .from("messages")
-    .select("*")
+    .select("id, conversation_key, sender_key_id, receiver_key_id, sender_username, receiver_username, ciphertext, nonce, salt, version, created_at, tampered")
     .eq("conversation_key", conversationKeyFor(selfUserId, peerUserId))
     .order("created_at", { ascending: true })
     .limit(100);
