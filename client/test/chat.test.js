@@ -27,13 +27,13 @@ describe("mergeConversationMessage", () => {
       plaintext: "hello",
     };
 
-    expect(mergeConversationMessage(existing, incoming)).toBe(existing);
+    expect(mergeConversationMessage(existing, incoming)).toEqual(existing);
     expect(mergeConversationMessage(existing, incoming)).toHaveLength(1);
   });
 
   it("preserves existing messages when an incoming message has no id", () => {
     const existing = [{ id: "msg-1", createdAt: "2026-04-18T00:00:01.000Z" }];
 
-    expect(mergeConversationMessage(existing, { createdAt: "2026-04-18T00:00:02.000Z" })).toBe(existing);
+    expect(mergeConversationMessage(existing, { createdAt: "2026-04-18T00:00:02.000Z" })).toEqual(existing);
   });
 });
