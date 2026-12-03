@@ -16,7 +16,7 @@ See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabas
 
 ## Current `/app` client configuration
 
-The current production `/app` expects `client/.env.local` containing public Supabase configuration. These variables belong to the **interim Supabase-backed implementation** and will be replaced only after the self-hosted migration is complete:
+Copy `client/.env.example` to `client/.env.local` and replace the Supabase placeholders. These values configure the **interim Supabase-backed `/app` implementation** and will be replaced only after the self-hosted migration is complete:
 
 ```dotenv
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_EXISTING_PROJECT.supabase.co
