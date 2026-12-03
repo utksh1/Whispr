@@ -1,6 +1,7 @@
 -- Keep profile directory fields readable while preventing authenticated clients
 -- from selecting the private email column through PostgREST.
 revoke select on table public.profiles from anon, authenticated;
+revoke select (email) on table public.profiles from anon, authenticated;
 
 grant select (
   id,
