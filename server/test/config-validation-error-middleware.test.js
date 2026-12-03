@@ -1,6 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadConfig } = require("../src/config");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { buildPostgresSslConfig } = require("../src/repositories/postgres-repositories");
 const { validate, registerSchema } = require("../src/validation");
 const { HttpError } = require("../src/errors");
 const { errorHandler } = require("../src/error-handler");
@@ -62,6 +66,33 @@ test("loadConfig applies defaults and normalizes values", async () => {
       assert.ok(config.allowedOrigins.includes("http://localhost:5050"));
       assert.ok(config.allowedOrigins.includes("http://127.0.0.1:5050"));
     }
+  );
+});
+
+test("PostgreSQL TLS verifies certificates by default", () => {
+  assert.deepEqual(buildPostgresSslConfig({}), {
+    rejectUnauthorized: true,
+  });
+});
+
+test("PostgreSQL TLS accepts a configured CA bundle", () => {
+  const caPath = path.join(os.tmpdir(), `whispr-postgres-ca-${process.pid}.pem`);
+  const ca = "-----BEGIN CERTIFICATE-----\\nexample-ca\\n-----END CERTIFICATE-----";
+  fs.writeFileSync(caPath, ca);
+
+  try {
+    assert.deepEqual(buildPostgresSslConfig({ databaseCaCert: caPath }), {
+      rejectUnauthorized: true,
+      ca,
+    });
+  } finally {
+    fs.rmSync(caPath, { force: true });
+  }
+});
+
+test("PostgreSQL TLS rejects an unreadable CA bundle path", () => {
+  assert.throws(
+    () => buildPostgresSslConfig({ databaseCaCert: "/missing/whispr-ca.pem" })
   );
 });
 
