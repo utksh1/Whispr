@@ -390,7 +390,7 @@ cd client
 npm install
 ```
 
-Create `client/.env.local` manually for the **current production `/app` path**:
+Copy `client/.env.example` to `client/.env.local` and replace the Supabase placeholders for the **current production `/app` path**:
 
 ```dotenv
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_EXISTING_PROJECT.supabase.co
