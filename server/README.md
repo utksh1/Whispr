@@ -1,6 +1,6 @@
 # Whispr Server
 
-Express/Socket.IO service used only by the **local `/demo` test harness**. The production `/app` path uses Supabase Auth, PostgreSQL/PostgREST with RLS, database RPCs for sensitive atomic operations, and Supabase Realtime. This server is not the production messaging backend.
+Express/Socket.IO service used only by the **local `/demo` test harness**. The production `/app` path uses Supabase Auth, PostgreSQL/PostgREST with RLS, and Supabase Realtime. Sensitive atomic operations must use narrowly scoped database RPCs; the key-rotation RPC is a pending release gate. This server is not the production messaging backend.
 
 ## Implemented demo stack
 
