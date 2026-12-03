@@ -193,7 +193,6 @@ export function connectRealtime({
   return socket;
 }
 
-
 export function mergeConversationMessage(messages, incomingMessage) {
   const nextMessages = new Map(
     messages.map((message) => [message.id, message])
@@ -205,5 +204,20 @@ export function mergeConversationMessage(messages, incomingMessage) {
 
   return Array.from(nextMessages.values()).sort((left, right) =>
     left.createdAt.localeCompare(right.createdAt)
+  );
+}
+
+export function isCurrentConversationRequest({
+  requestId,
+  currentRequestId,
+  conversationGeneration,
+  currentConversationGeneration,
+  mutationVersion,
+  currentMutationVersion,
+}) {
+  return (
+    requestId === currentRequestId &&
+    conversationGeneration === currentConversationGeneration &&
+    mutationVersion === currentMutationVersion
   );
 }
