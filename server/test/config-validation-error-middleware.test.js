@@ -18,6 +18,7 @@ function withEnv(overrides, fn) {
     STORAGE_PATH: process.env.STORAGE_PATH,
     DATABASE_URL: process.env.DATABASE_URL,
     DISABLE_REALTIME: process.env.DISABLE_REALTIME,
+    NODE_ENV: process.env.NODE_ENV,
   };
 
   Object.assign(process.env, overrides);
@@ -61,6 +62,21 @@ test("loadConfig applies defaults and normalizes values", async () => {
       assert.ok(config.allowedOrigins.includes("https://b.com"));
       assert.ok(config.allowedOrigins.includes("http://localhost:5050"));
       assert.ok(config.allowedOrigins.includes("http://127.0.0.1:5050"));
+    }
+  );
+});
+
+test("production config rejects demo mutation tools", async () => {
+  await withEnv(
+    {
+      NODE_ENV: "production",
+      ENABLE_DEMO_TOOLS: "true",
+    },
+    () => {
+      assert.throws(
+        () => loadConfig(),
+        /ENABLE_DEMO_TOOLS cannot be enabled in production/
+      );
     }
   );
 });
