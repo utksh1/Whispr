@@ -305,6 +305,10 @@ describe("supabase chat helpers", () => {
       },
     });
 
+    expect(insertBuilder.select).toHaveBeenCalledWith(
+      "id, conversation_key, sender_key_id, receiver_key_id, sender_username, receiver_username, ciphertext, nonce, salt, version, created_at, tampered"
+    );
+
     await expect(listConversationMessages("self-id", "peer-id")).resolves.toEqual([
       {
         id: "msg-1",
@@ -321,6 +325,9 @@ describe("supabase chat helpers", () => {
         tampered: false,
       },
     ]);
+    expect(listBuilder.select).toHaveBeenCalledWith(
+      "id, conversation_key, sender_key_id, receiver_key_id, sender_username, receiver_username, ciphertext, nonce, salt, version, created_at, tampered"
+    );
   });
 
   it("deletes a conversation by conversation key", async () => {
