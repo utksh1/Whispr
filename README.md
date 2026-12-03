@@ -63,7 +63,7 @@ The current repository has **one production messaging path** (`/app`) and one **
 
 | Area | Current implementation | Limitations / next work |
 | --- | --- | --- |
-| Production web route (`/app`) | Next.js/React, Supabase Auth, PostgreSQL/PostgREST RLS, sensitive RPCs, Supabase Realtime, browser Web Crypto | Current production path; schema/RLS migrations and security release gates must be applied and verified |
+| Production web route (`/app`) | Next.js/React, Supabase Auth, PostgreSQL/PostgREST RLS, Supabase Realtime, browser Web Crypto | Current production path; schema/RLS migrations and security release gates must be applied and verified |
 | Local-only demo route (`/demo`) | Opt-in Next.js UI backed by separate Express/Socket.IO API, demo JWTs and repository adapters | Disabled by default; not deployable as a production backend; server refuses `NODE_ENV=production` |
 | Cryptographic primitives | Browser P-256 ECDH, HKDF-SHA256 and AES-GCM | Not a reviewed asynchronous ratcheting protocol; peer identity verification and multi-device trust need redesign |
 | Private-key handling | Browser keyring material exported into ordinary `localStorage` | Move to a threat-reviewed protected local key/state design |
