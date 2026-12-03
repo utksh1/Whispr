@@ -6,7 +6,7 @@
 
 Whispr is an open-source messaging application being developed around a **local-first security model**: people control their conversation history on their own devices, while a backend temporarily delivers encrypted messages and manages the minimum operational data needed to keep messaging reliable.
 
-The repository currently contains a working **Next.js browser application**, client-side cryptography, and a separate **Express/Socket.IO service**. Its next architecture replaces the current Supabase-dependent product integration with **Whispr-owned backend controllers**, a reviewed authentication provider, a temporary device-addressed ciphertext mailbox, and protected local storage.
+The repository currently contains a **Next.js browser application** whose single production path is `/app` with Supabase Auth, PostgreSQL RLS/RPC and Supabase Realtime, plus a separate **local-only Express/Socket.IO demo harness**. The future architecture replaces Supabase with **Whispr-owned backend controllers**, a reviewed authentication provider, a temporary device-addressed ciphertext mailbox, and protected local storage.
 
 > **Development status:** Whispr is under active development and is **not production-ready**. This README carefully separates **implemented behavior** from **planned design**. The planned cryptography, local-first persistence, self-hosted controllers, and cloud infrastructure must not be treated as shipped or independently audited.
 
@@ -59,24 +59,24 @@ The repository currently contains a working **Next.js browser application**, cli
 
 ## Implementation status
 
-The current repository has **two different messaging paths**. They should not be mistaken for one complete production system.
+The current repository has **one production messaging path** (`/app`) and one **local-only demo harness** (`/demo`). The demo is disabled by default, forced off in production builds, and its Express server refuses production startup.
 
 | Area | Current implementation | Limitations / next work |
 | --- | --- | --- |
-| Product web route (`/app`) | Next.js/React, Supabase Auth, Supabase PostgreSQL and Realtime, browser Web Crypto | Existing server-side ciphertext history; direct Supabase browser integration must be migrated |
-| Isolated test route (`/demo`) | Next.js UI backed by separate Express/Socket.IO API, JWTs and repository adapters | Independent auth/storage semantics; demonstration and privileged operations are not production-ready |
+| Production web route (`/app`) | Next.js/React, Supabase Auth, PostgreSQL/PostgREST RLS, sensitive RPCs, Supabase Realtime, browser Web Crypto | Current production path; schema/RLS migrations and security release gates must be applied and verified |
+| Local-only demo route (`/demo`) | Opt-in Next.js UI backed by separate Express/Socket.IO API, demo JWTs and repository adapters | Disabled by default; not deployable as a production backend; server refuses `NODE_ENV=production` |
 | Cryptographic primitives | Browser P-256 ECDH, HKDF-SHA256 and AES-GCM | Not a reviewed asynchronous ratcheting protocol; peer identity verification and multi-device trust need redesign |
 | Private-key handling | Browser keyring material exported into ordinary `localStorage` | Move to a threat-reviewed protected local key/state design |
 | Encrypted backups | Current keyring backup depends on a key derived from the login password | Add an independent recovery secret and tested re-encryption/restore flow |
 | Backend storage | Retained ciphertext messages and incompatible migration assumptions across code paths | Implement pending-only mailboxes, scoped device authorization and a consistent schema |
-| Authentication | Supabase for product; separate legacy JWT for test service | Replace with reviewed OIDC sign-in + Whispr-controlled controller authorization |
-| Deployment | Preferred hosting architecture is documented | Vercel/Render/R2 target services are **not established production infrastructure** |
+| Authentication | Supabase Auth for production `/app`; separate legacy JWT only in local demo | Future self-hosted OIDC/account mapping remains a separate migration |
+| Deployment | Current production build is the Next.js client plus a configured Supabase project; no production Express service | Vercel/Render/R2 target services are **not established production infrastructure** |
 
 ### Known security blockers
 
 The current code should not handle real sensitive conversations without additional review. Known issues include:
 
-- The legacy Express server supplies a **predictable default JWT secret** when configuration is missing.
+- The local-only Express demo server still has a **predictable default JWT secret** when configuration is missing; it is not permitted to start in production and must not be exposed publicly.
 - Some privileged test/admin functionality lacks the authorization guarantees needed for public access.
 - Persisting exported private-key material in ordinary browser storage increases exposure to XSS and malicious same-origin JavaScript.
 - The legacy encrypted-backup process is entangled with sign-in credentials; changing authentication can make old backups inaccessible.
@@ -390,16 +390,17 @@ cd client
 npm install
 ```
 
-Create `client/.env.local` manually for the **current Supabase-dependent app**:
+Create `client/.env.local` manually for the **current production `/app` path**:
 
 ```dotenv
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_EXISTING_PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
 NEXT_PUBLIC_SUPABASE_PROJECT_REF=your_project_ref
 NEXT_PUBLIC_API_URL=http://localhost:4000
+NEXT_PUBLIC_ENABLE_DEMO_SURFACE=false
 ```
 
-These are **current/legacy** variables, not the new platform's configuration. `NEXT_PUBLIC_*` values are exposed to browser JavaScript. Never put Supabase service-role credentials, PostgreSQL passwords, IdP client secrets, R2 secret keys or recovery material there.
+Supabase variables configure the current production `/app` path. `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_ENABLE_DEMO_SURFACE` are for the local demo only; set the latter to `true` only in local development. `NEXT_PUBLIC_*` values are exposed to browser JavaScript. Never put Supabase service-role credentials, PostgreSQL passwords, IdP client secrets, R2 secret keys or recovery material there.
 
 ```bash
 npm run dev
@@ -429,7 +430,7 @@ Check the health endpoint:
 curl http://localhost:4000/health
 ```
 
-The Express service uses separate legacy JWT and storage mechanisms; starting it **does not** complete the production integration with `/app`.
+The Express service uses separate demo JWT and storage mechanisms. Start it only for local demonstrations; it refuses to start under `NODE_ENV=production` and is not part of the production `/app` deployment.
 
 ### 4. Development commands
 
