@@ -31,7 +31,7 @@ npm start
 
 Health: `curl http://localhost:4000/health`.
 
-**Warning:** `server/src/config.js` currently supplies a **predictable default `JWT_SECRET`** if unset; `server/.env.example` also has a placeholder secret and enables demo tools. Do **not** expose this server publicly until secrets are fail-closed and isolated demo capabilities are disabled.
+**JWT secret requirement:** the server now fails startup if `JWT_SECRET` is missing, blank, or set to the old development default. Generate a unique secret with `openssl rand -hex 32` and place it in the server environment. The example file intentionally leaves the value blank. Demo tools remain enabled in the example environment; disable them before exposing the demo server beyond a trusted local environment.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
 
