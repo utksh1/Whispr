@@ -561,7 +561,7 @@ export default function AppSurface() {
           return result.publicKey;
         },
       });
-      setMessages((currentMessages) => mergeMessagesById(currentMessages, decryptedMessages));
+      setMessages(decryptedMessages);
     } catch (requestError) {
       setError(readableSupabaseError(requestError));
     }
@@ -581,7 +581,6 @@ export default function AppSurface() {
     );
     const unsubscribeProfiles = subscribeToSupabaseProfiles(() => refreshContacts());
     
-    // Fallback polling for extra reliability
     const intervalId = window.setInterval(() => {
       refreshConversation();
       refreshContacts();
@@ -719,6 +718,7 @@ export default function AppSurface() {
         receiver,
         encryptedMessage,
       });
+      console.log("[send] message saved:", savedMessage.id);
       const [decryptedMessage] = await decryptConversationMessages({
         messages: [savedMessage],
         selfUsername: currentProfile.username,
@@ -732,9 +732,15 @@ export default function AppSurface() {
           return result.publicKey;
         },
       });
-      setMessages((currentMessages) => mergeMessagesById(currentMessages, [decryptedMessage]));
+      console.log("[send] message decrypted:", decryptedMessage?.id, decryptedMessage?.plaintext);
+      setMessages((currentMessages) => {
+        const merged = mergeMessagesById(currentMessages, [decryptedMessage]);
+        console.log("[send] merged messages count:", merged.length, "added:", decryptedMessage?.id);
+        return merged;
+      });
       setMessageDraft("");
     } catch (e) {
+      console.error("[send] error:", e);
       setError(readableSupabaseError(e));
     } finally {
       setIsBusy(false);
