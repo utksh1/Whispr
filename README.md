@@ -430,7 +430,7 @@ Check the health endpoint:
 curl http://localhost:4000/health
 ```
 
-The Express service uses separate demo JWT and storage mechanisms. Start it only for local demonstrations; it refuses to start under `NODE_ENV=production` and is not part of the production `/app` deployment.
+The Express service uses separate demo JWT and storage mechanisms. To show the UI, set `NEXT_PUBLIC_ENABLE_DEMO_SURFACE=true` in `client/.env.local` and restart Next.js. Start the Express service only for local demonstrations; it refuses to start under `NODE_ENV=production` and is not part of the production `/app` deployment. Keep `ENABLE_DEMO_TOOLS=false` unless you specifically need the local ciphertext-tampering exercise.
 
 ### 4. Development commands
 
