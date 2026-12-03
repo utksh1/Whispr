@@ -221,3 +221,15 @@ export function isCurrentConversationRequest({
     mutationVersion === currentMutationVersion
   );
 }
+
+export function isCurrentConversation({
+  conversationGeneration,
+  currentConversationGeneration,
+  peerIdentity,
+  currentPeerIdentity,
+}) {
+  return (
+    conversationGeneration === currentConversationGeneration &&
+    peerIdentity === currentPeerIdentity
+  );
+}
