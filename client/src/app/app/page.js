@@ -516,13 +516,30 @@ export default function AppSurface() {
     publishIdentityPublicKey,
   ]);
 
-  const refreshConversation = useCallback(async () => {
-    const currentUser = accountUserRef.current;
+  const decryptMessages = useCallback(async (encryptedMessages) => {
     const currentProfile = profileRef.current;
     const currentIdentity = identityRef.current;
+
+    return decryptConversationMessages({
+      messages: encryptedMessages,
+      selfUsername: currentProfile.username,
+      selfIdentity: currentIdentity,
+      resolvePublicKey: async ({ username, keyId }) => {
+        if (keyId) {
+          const result = await getPublicKeyById(keyId);
+          return result.publicKey;
+        }
+        const result = await getActivePublicKey(username);
+        return result.publicKey;
+      },
+    });
+  }, []);
+
+  const refreshConversation = useCallback(async () => {
+    const currentUser = accountUserRef.current;
     const peer = selectedPeerRef.current;
 
-    if (!currentUser || !currentProfile || !currentIdentity.keyPair || !peer?.username) {
+    if (!currentUser || !profileRef.current || !identityRef.current.keyPair || !peer?.username) {
       setMessages([]);
       return;
     }
@@ -535,24 +552,12 @@ export default function AppSurface() {
       }
 
       const encryptedMessages = await listConversationMessages(currentUser.id, peerUserId);
-      const decryptedMessages = await decryptConversationMessages({
-        messages: encryptedMessages,
-        selfUsername: currentProfile.username,
-        selfIdentity: currentIdentity,
-        resolvePublicKey: async ({ username, keyId }) => {
-          if (keyId) {
-            const result = await getPublicKeyById(keyId);
-            return result.publicKey;
-          }
-          const result = await getActivePublicKey(username);
-          return result.publicKey;
-        },
-      });
+      const decryptedMessages = await decryptMessages(encryptedMessages);
       setMessages(decryptedMessages);
     } catch (requestError) {
       setError(readableSupabaseError(requestError));
     }
-  }, []);
+  }, [decryptMessages]);
 
   useEffect(() => {
     refreshConversation();
@@ -688,11 +693,22 @@ export default function AppSurface() {
         senderIdentity: currentIdentity,
         receiverPublicKey: receiver.publicKey,
       });
-      await createEncryptedMessage({
+      const savedMessage = await createEncryptedMessage({
         sender: accountUserRef.current,
         senderProfile: currentProfile,
         receiver,
         encryptedMessage,
+      });
+      const [decryptedMessage] = await decryptMessages([savedMessage]);
+
+      setMessages((currentMessages) => {
+        if (currentMessages.some((message) => message.id === decryptedMessage.id)) {
+          return currentMessages;
+        }
+
+        return [...currentMessages, decryptedMessage].sort((left, right) =>
+          left.createdAt.localeCompare(right.createdAt)
+        );
       });
       setMessageDraft("");
     } catch (e) {
