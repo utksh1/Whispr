@@ -4,9 +4,10 @@
 
 ## Current demo setup
 
-- Open `/demo` for the Express/Socket.IO two-client harness.
-- Configure `server/.env` with a unique secret, set `ENABLE_DEMO_TOOLS=true` **only in an isolated local demonstration** and keep the demo service off public networks.
-- `/app` is a different Supabase Auth/Postgres path; showing `/demo` does **not** prove that `/app` has equivalent authentication, storage or RLS properties.
+- The `/demo` page is disabled by default. In local development only, set `NEXT_PUBLIC_ENABLE_DEMO_SURFACE=true` in `client/.env.local` to show the two-client harness.
+- Start `server/` separately with `NODE_ENV=development`, a unique local `JWT_SECRET`, and `ENABLE_DEMO_TOOLS=false` by default. Set `ENABLE_DEMO_TOOLS=true` only if the ciphertext-tampering demonstration is needed.
+- Keep the Express server bound to localhost and off public networks; it refuses startup when `NODE_ENV=production`.
+- `/app` is the sole production path and uses Supabase Auth/Postgres RLS/RPC/Realtime. Showing `/demo` does **not** prove that `/app` has equivalent authentication, storage or RLS properties.
 
 ## Current walkthrough
 
@@ -19,7 +20,7 @@
 
 ## Demo security rules
 
-**Never** enable public privileged `/api/admin` routes or deploy tamper/admin demo features as a production capability. Current privileged Next.js admin routes are missing normal authorization checks; fix/isolate them before any public deployment. Avoid real user accounts or production message history in demos.
+**Never** enable public privileged `/api/admin` routes or deploy tamper/admin demo features as a production capability. The privileged Next.js admin route is denied in production regardless of its flag; if explicitly enabled in local development, keep it on localhost and use disposable data only. Avoid real user accounts or production message history in demos.
 
 ## Self-hosted migration demonstration (PLANNED, NOT AVAILABLE)
 
