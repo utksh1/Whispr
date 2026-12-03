@@ -256,6 +256,7 @@ export default function AppSurface() {
             }
           } else {
             hydratedIdentity = await generateLocalIdentity();
+            await writeStoredIdentity(storageKey, await serializeIdentity(hydratedIdentity));
           }
         }
 
@@ -663,6 +664,7 @@ export default function AppSurface() {
         clearStoredJson(storageKey);
       }
       const nextIdentity = await restoreBackupIfAvailable(result.user, payload.password, localIdentity);
+      await writeStoredIdentity(storageKey, await serializeIdentity(nextIdentity));
       setIdentity(nextIdentity);
       await syncIdentityBackup(result.user.id, nextIdentity, payload.password);
 
