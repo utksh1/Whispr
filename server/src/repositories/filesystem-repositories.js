@@ -1,76 +1,99 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const { InMemoryUserRepository } = require("./in-memory-user-repository");
 const { InMemoryMessageRepository } = require("./in-memory-message-repository");
 
 class FileSystemRepositories {
-  constructor(dataFilePath) {
+  constructor(dataFilePath, fsImpl = fs) {
     this.dataFilePath = dataFilePath;
+    this.fs = fsImpl;
     this.users = new InMemoryUserRepository();
     this.messages = new InMemoryMessageRepository();
-    this.savePromise = null;
-    this.saveRequested = false;
+    this.mutationPromise = Promise.resolve();
 
-    // Wrap the users repository methods that mutate state
     this.wrapMutation(this.users, ["createUser", "setPublicKey", "setPrivateKeyBackup"]);
-    // Wrap the messages repository methods that mutate state
     this.wrapMutation(this.messages, ["createMessage", "markTampered"]);
+  }
+
+  getState() {
+    return {
+      users: JSON.parse(JSON.stringify(this.users.toState())),
+      messages: JSON.parse(JSON.stringify(this.messages.toState())),
+    };
+  }
+
+  restoreState(state) {
+    this.users.fromState(state.users);
+    this.messages.fromState(state.messages);
   }
 
   wrapMutation(repository, methods) {
     for (const method of methods) {
       const original = repository[method].bind(repository);
-      repository[method] = async (...args) => {
-        const result = await original(...args);
-        await this.persist();
-        return result;
+      repository[method] = (...args) => {
+        const run = async () => {
+          const previousState = this.getState();
+
+          try {
+            const result = await original(...args);
+            await this.persist();
+            return result;
+          } catch (error) {
+            this.restoreState(previousState);
+            throw error;
+          }
+        };
+
+        const pending = this.mutationPromise.then(run, run);
+        this.mutationPromise = pending.catch(() => {});
+        return pending;
       };
     }
   }
 
   async persist() {
-    if (this.savePromise) {
-      this.saveRequested = true;
-      return this.savePromise;
-    }
+    const state = this.getState();
+    const tempPath = `${this.dataFilePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    let file;
 
-    this.savePromise = (async () => {
-      try {
-        const state = {
-          users: this.users.toState(),
-          messages: this.messages.toState(),
-        };
-        await fs.writeFile(this.dataFilePath, JSON.stringify(state, null, 2), "utf-8");
-      } catch (error) {
-        console.error("Failed to persist data to filesystem", error);
-      } finally {
-        this.savePromise = null;
-        if (this.saveRequested) {
-          this.saveRequested = false;
-          await this.persist();
-        }
+    try {
+      await this.fs.mkdir(path.dirname(this.dataFilePath), { recursive: true });
+      file = await this.fs.open(tempPath, "wx", 0o600);
+      await file.writeFile(JSON.stringify(state, null, 2), "utf-8");
+      await file.sync();
+      await file.close();
+      file = null;
+      await this.fs.rename(tempPath, this.dataFilePath);
+    } catch (error) {
+      if (file) {
+        await file.close().catch(() => {});
       }
-    })();
-
-    return this.savePromise;
+      await this.fs.rm(tempPath, { force: true }).catch(() => {});
+      throw error;
+    }
   }
 
   async ready() {
-    try {
-      await fs.mkdir(path.dirname(this.dataFilePath), { recursive: true });
-      const content = await fs.readFile(this.dataFilePath, "utf-8");
-      const state = JSON.parse(content);
+    await this.fs.mkdir(path.dirname(this.dataFilePath), { recursive: true });
 
-      if (state.users) {
-        this.users.fromState(state.users);
-      }
-      if (state.messages) {
-        this.messages.fromState(state.messages);
-      }
+    let content;
+    try {
+      content = await this.fs.readFile(this.dataFilePath, "utf-8");
     } catch (error) {
-      if (error.code !== "ENOENT") {
-        console.error("Failed to load data from filesystem", error);
+      if (error.code === "ENOENT") {
+        return;
       }
+      throw error;
+    }
+
+    const state = JSON.parse(content);
+
+    if (state.users) {
+      this.users.fromState(state.users);
+    }
+    if (state.messages) {
+      this.messages.fromState(state.messages);
     }
   }
 }
@@ -81,5 +104,6 @@ function createFileSystemRepositories(config) {
 }
 
 module.exports = {
+  FileSystemRepositories,
   createFileSystemRepositories,
 };
