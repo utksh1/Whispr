@@ -72,6 +72,56 @@ test("middleware returns a consistent 429 response and retry header", () => {
   assert.equal(headers["Retry-After"], "5");
 });
 
+test("live counters are never evicted when the limiter reaches capacity", () => {
+  const limiter = createRateLimiter({
+    limit: 1,
+    windowMs: 10000,
+    keyFn: (req) => req.user,
+    maxKeys: 2,
+  });
+
+  assert.equal(limiter.consume("alice", 100).allowed, true);
+  assert.equal(limiter.consume("bob", 100).allowed, true);
+  assert.equal(limiter.consume("alice", 200).allowed, false);
+
+  const rejectedNewKey = limiter.consume("charlie", 200);
+  assert.equal(rejectedNewKey.allowed, false);
+  assert.equal(rejectedNewKey.reason, "capacity");
+  assert.equal(limiter.size, 2);
+  assert.equal(limiter.consume("alice", 300).allowed, false);
+  assert.equal(limiter.consume("bob", 300).allowed, false);
+});
+
+test("expired counters are reclaimed before rejecting a new key", () => {
+  const limiter = createRateLimiter({
+    limit: 1,
+    windowMs: 1000,
+    keyFn: (req) => req.user,
+    maxKeys: 2,
+  });
+
+  assert.equal(limiter.consume("alice", 100).allowed, true);
+  assert.equal(limiter.consume("bob", 100).allowed, true);
+  assert.equal(limiter.consume("charlie", 1100).allowed, true);
+  assert.equal(limiter.size, 1);
+});
+
+test("invalid and oversized keys do not consume limiter capacity", () => {
+  const limiter = createRateLimiter({
+    limit: 1,
+    windowMs: 1000,
+    keyFn: (req) => req.user,
+    maxKeys: 2,
+    maxKeyLength: 12,
+  });
+
+  assert.equal(limiter.consume("", 100).reason, "invalid_key");
+  assert.equal(limiter.consume("x".repeat(13), 100).reason, "invalid_key");
+  assert.equal(limiter.size, 0);
+  assert.equal(limiter.consume("valid-user", 100).allowed, true);
+  assert.equal(limiter.size, 1);
+});
+
 test("HTTP JSON bodies above the configured limit return 413", async () => {
   const old = {
     jsonBodyLimit: process.env.JSON_BODY_LIMIT,
