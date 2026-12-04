@@ -6,6 +6,8 @@ Express/Socket.IO service used by the **`/demo`** route of the existing Whispr r
 
 Node.js, Express, Socket.IO, Zod, Helmet, CORS, dotenv and repository adapters for **filesystem** (configured default), **memory** and **PostgreSQL**. The PostgreSQL adapter contains schema/runtime issues and should not be assumed production-ready.
 
+The filesystem adapter serializes mutations, writes a permission-restricted temporary file, flushes it, and atomically renames it over the data file. A failed write is propagated to the request handler and the in-memory mutation is rolled back; repository reads wait for pending writes. Startup ignores only a missing data file—other read or parse failures stop startup rather than silently starting with empty data.
+
 ## Current routes
 
 | Method | Route | Purpose |
@@ -89,3 +91,7 @@ Evolve toward a self-hosted modular backend hosting authenticated device directo
 Do not add a permanent server-side messages archive to the target architecture or advertise browser-independent identity verification without client key pinning.
 
 See [Architecture](../Docs/04_System_Architecture.md), [API](../Docs/09_API_Design.md), [Database](../Docs/08_Database_Design.md), [Roadmap](../Docs/10_Development_Roadmap.md).
+
+### Filesystem adapter durability
+
+The filesystem adapter is for a single local process. It loads its snapshot once per repository instance (restart to reload), serializes mutations, synchronizes each private temporary file before atomic replacement, and rejects persistence errors. Initialization fails closed if the snapshot cannot be read or parsed. There is no cross-process writer lock or parent-directory synchronization, so do not share a snapshot across replicas or assume the last rename survives power loss. Use a transactional database for multi-process or crash-durability requirements.
