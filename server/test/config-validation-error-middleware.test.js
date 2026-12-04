@@ -4,7 +4,7 @@ const { loadConfig } = require("../src/config");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { buildPostgresSslConfig } = require("../src/repositories/postgres-repositories");
+const { buildPostgresPoolConfig, buildPostgresSslConfig } = require("../src/repositories/postgres-repositories");
 const { validate, registerSchema } = require("../src/validation");
 const { HttpError } = require("../src/errors");
 const { errorHandler } = require("../src/error-handler");
@@ -20,7 +20,8 @@ function withEnv(overrides, fn) {
     ENABLE_DEMO_TOOLS: process.env.ENABLE_DEMO_TOOLS,
     STORAGE_DRIVER: process.env.STORAGE_DRIVER,
     STORAGE_PATH: process.env.STORAGE_PATH,
-    DATABASE_URL: process.env.DATABASE_URL,\n    DATABASE_CA_CERT: process.env.DATABASE_CA_CERT,
+    DATABASE_URL: process.env.DATABASE_URL,
+    DATABASE_CA_CERT: process.env.DATABASE_CA_CERT,
     DISABLE_REALTIME: process.env.DISABLE_REALTIME,
   };
 
@@ -48,7 +49,8 @@ test("loadConfig applies defaults and normalizes values", async () => {
       ENABLE_DEMO_TOOLS: "true",
       STORAGE_DRIVER: " filesystem ",
       STORAGE_PATH: " data/my-db.json ",
-      DATABASE_URL: " postgres://localhost/db ",\n      DATABASE_CA_CERT: " /etc/ssl/postgres-ca.pem ",
+      DATABASE_URL: " postgres://localhost/db ",
+      DATABASE_CA_CERT: " /etc/ssl/postgres-ca.pem ",
       DISABLE_REALTIME: "true",
     },
     () => {
@@ -59,7 +61,8 @@ test("loadConfig applies defaults and normalizes values", async () => {
       assert.equal(config.enableDemoTools, true);
       assert.equal(config.storageDriver, "filesystem");
       assert.equal(config.storagePath, "data/my-db.json");
-      assert.equal(config.databaseUrl, "postgres://localhost/db");\n      assert.equal(config.databaseCaCert, "/etc/ssl/postgres-ca.pem");
+      assert.equal(config.databaseUrl, "postgres://localhost/db");
+      assert.equal(config.databaseCaCert, "/etc/ssl/postgres-ca.pem");
       assert.equal(config.disableRealtime, true);
       assert.ok(config.allowedOrigins.includes("https://a.com"));
       assert.ok(config.allowedOrigins.includes("https://b.com"));
@@ -77,7 +80,7 @@ test("PostgreSQL TLS verifies certificates by default", () => {
 
 test("PostgreSQL TLS accepts a configured CA bundle", () => {
   const caPath = path.join(os.tmpdir(), `whispr-postgres-ca-${process.pid}.pem`);
-  const ca = "-----BEGIN CERTIFICATE-----\\nexample-ca\\n-----END CERTIFICATE-----";
+  const ca = "-----BEGIN CERTIFICATE-----\nexample-ca\n-----END CERTIFICATE-----";
   fs.writeFileSync(caPath, ca);
 
   try {
@@ -167,4 +170,35 @@ test("authenticateSocket reads token from auth and handles missing token", () =>
     missingError = error;
   });
   assert.equal(missingError?.code, "missing_token");
+});
+
+test("PostgreSQL provider TLS settings cannot replace verified pool options", () => {
+  const options = buildPostgresPoolConfig({
+    databaseUrl: "postgresql://whispr:p%40ss@db.example:5433/messages?sslmode=require&application_name=whispr",
+  });
+  const { Client } = require("pg");
+  const client = new Client(options);
+  assert.equal(options.connectionString, undefined);
+  assert.equal(client.connectionParameters.host, "db.example");
+  assert.equal(client.connectionParameters.port, 5433);
+  assert.equal(options.password, "p@ss");
+  assert.equal(client.connectionParameters.database, "messages");
+  assert.equal(client.connectionParameters.ssl.rejectUnauthorized, true);
+  assert.equal(options.ssl.checkServerIdentity("ignored", {
+    subjectaltname: "DNS:db.example",
+  }), undefined);
+  assert.equal(options.ssl.checkServerIdentity("ignored", {
+    subjectaltname: "DNS:other.example",
+  }).code, "ERR_TLS_CERT_ALTNAME_INVALID");
+});
+
+test("PostgreSQL configuration rejects TLS overrides and socket URIs", () => {
+  const base = "postgresql://whispr:invalid@db.example/messages";
+  for (const suffix of ["sslmode=disable", "sslmode=verify-ca", "sslmode=require&sslmode=verify-full",
+    "ssl=false", "sslrootcert=wrong.pem", "host=other.example"]) {
+    assert.throws(() => buildPostgresPoolConfig({ databaseUrl: base + "?" + suffix }), /DATABASE_URL/);
+  }
+  assert.throws(() => buildPostgresPoolConfig({
+    databaseUrl: "postgresql://whispr:invalid@%2Ftmp/messages",
+  }), /TCP URI/);
 });
