@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { createServer } = require("../src/create-server");
+const { listenServer } = require("../index");
 
 function createApi(baseUrl) {
   async function api(path, options = {}) {
@@ -13,7 +14,9 @@ function createApi(baseUrl) {
       },
       ...restOptions,
     });
-    const body = await response.json();
+    const body = response.headers.get("content-type")?.includes("application/json")
+      ? await response.json()
+      : await response.text();
 
     return { status: response.status, body };
   }
@@ -28,15 +31,22 @@ test("register/login/auth/message flow works and never stores plaintext", async 
   process.env.ENABLE_DEMO_TOOLS = "true";
   process.env.STORAGE_DRIVER = "memory";
 
-  const { server, repositories } = await createServer();
+  const { server, config, repositories } = await createServer();
 
-  server.listen(0, "127.0.0.1");
+  listenServer(server, { ...config, port: 0 });
   await once(server, "listening");
 
   const address = server.address();
   const api = createApi(`http://127.0.0.1:${address.port}`);
+  let disabledDemoServer;
 
   try {
+    assert.equal(address.address, "127.0.0.1");
+    const demoSpec = (await api("/openapi.json")).body;
+    assert.ok(demoSpec.paths["/messages/{messageId}/tamper"]?.post);
+    assert.ok(demoSpec.tags.some(({ name }) => name === "Demo"));
+    assert.match(demoSpec.servers[0].url, /^http:\/\/127\.0\.0\.1:/);
+
     const registerAlice = await api("/auth/register", {
       method: "POST",
       body: JSON.stringify({
@@ -240,7 +250,7 @@ test("register/login/auth/message flow works and never stores plaintext", async 
     assert.equal(tamper.body.message.tampered, true);
 
     process.env.ENABLE_DEMO_TOOLS = "false";
-    const { server: disabledDemoServer } = await createServer();
+    ({ server: disabledDemoServer } = await createServer());
 
     disabledDemoServer.listen(0, "127.0.0.1");
     await once(disabledDemoServer, "listening");
@@ -263,13 +273,14 @@ test("register/login/auth/message flow works and never stores plaintext", async 
     });
 
     assert.equal(disabledTamper.status, 404);
-    disabledDemoServer.close();
   } finally {
+    disabledDemoServer?.close();
     server.close();
   }
 });
 
 test("public root and health routes do not require auth", async () => {
+  process.env.ENABLE_DEMO_TOOLS = "false";
   process.env.CLIENT_ORIGIN = "http://localhost:3000";
   process.env.STORAGE_DRIVER = "memory";
 
@@ -300,6 +311,8 @@ test("public root and health routes do not require auth", async () => {
     assert.equal(openApi.body.info.title, "Whispr API");
     assert.ok(openApi.body.paths["/auth/register"]);
     assert.ok(openApi.body.paths["/health"]);
+    assert.equal(openApi.body.paths["/messages/{messageId}/tamper"], undefined);
+    assert.equal(openApi.body.tags.some(({ name }) => name === "Demo"), false);
     assert.ok(openApi.body.paths["/me/private-key-backup"]);
     assert.ok(openApi.body.paths["/keys/{keyId}"]);
     assert.ok(openApi.body.components.schemas.PrivateKeyBackup);
