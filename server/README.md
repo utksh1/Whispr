@@ -1,6 +1,6 @@
 # Whispr Server
 
-Express/Socket.IO service used by the **`/demo`** route of the existing Whispr repository. The product `/app` currently talks directly to Supabase; the two paths are **not a single unified backend**.
+Express/Socket.IO service used only by the **local `/demo` test harness**. The production `/app` path uses Supabase Auth, PostgreSQL/PostgREST with RLS, and Supabase Realtime. Atomic key-rotation RPC wiring and database policy changes are pending release gates. This server is not the production messaging backend.
 
 ## Implemented demo stack
 
@@ -20,7 +20,7 @@ The filesystem adapter serializes mutations, writes a permission-restricted temp
 | GET/POST | `/conversations/:peerUsername/messages` | Server-retained demo ciphertext history |
 | POST | `/messages/:messageId/tamper` | **Demo-only** when enabled |
 
-OpenAPI: `http://localhost:4000/openapi.json`; Swagger UI: `http://localhost:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events. Incoming handshakes are rate-limited by IP, and Socket.IO rejects packets larger than `SOCKET_MAX_HTTP_BUFFER_SIZE`.
+OpenAPI: `http://127.0.0.1:4000/openapi.json`; Swagger UI: `http://127.0.0.1:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events. Incoming handshakes are rate-limited by IP, and Socket.IO rejects packets larger than `SOCKET_MAX_HTTP_BUFFER_SIZE`.
 
 ## Start for isolated development
 
@@ -31,11 +31,11 @@ cp .env.example .env
 npm start
 ```
 
-Health: `curl http://localhost:4000/health`.
+Health: `curl http://127.0.0.1:4000/health`.
+
+**Local-only boundary:** this Express service refuses startup when `NODE_ENV=production` and the entry point always binds to `127.0.0.1`. Do not publish or proxy that listener. Tampering tools are off by default, require `NODE_ENV=development` and `ENABLE_DEMO_TOOLS=true`, and are omitted from OpenAPI when disabled.
 
 **JWT secret requirement:** the server now fails startup if `JWT_SECRET` is missing, shorter than 32 UTF-8 bytes, or an obvious low-diversity or example value. These checks are not an entropy guarantee. Generate a unique secret with `openssl rand -hex 32` and place it in the server environment. The example file intentionally leaves the value blank. On rotation, update the secret on all instances together; existing signed sessions will be invalid and users will need to sign in again. Never reuse a secret across environments.
-
-Demo mutation toolsare disabled by default, their route is registered only when `ENABLE_DEMO_TOOLS=true`, and startup refuses that flag when `NODE_ENV=production`. When enabled, the Node entry point binds only to `127.0.0.1`; point the local client and Swagger UI there, and do not publish or proxy that listener. The OpenAPI document omits the tamper operation whenever it is disabled. The demo is not a production deployment.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL`, optional `DATABASE_CA_CERT` (path to a PEM CA bundle), and `DISABLE_REALTIME`. PostgreSQL connections always verify the server certificate and hostname. Use a CA bundle issued by your database provider when it is not trusted by the system CA store; an invalid/untrusted certificate must fail the connection. Do not disable verification to work around certificate errors. `DATABASE_URL` must use a PostgreSQL TCP URI. Provider URLs with `sslmode=require` or `sslmode=verify-full` use the same strict verification; other modes and TLS file query options are rejected. Use `DATABASE_CA_CERT` for a custom CA bundle. `application_name` is also accepted; remove unsupported query options.
 
@@ -80,7 +80,7 @@ Use container/IaC reviews, private networking and IAM roles, TLS, secret managem
 
 ## Render and optional Cloudflare R2 deployment (TARGET)
 
-Run hardened Whispr Node.js API + Socket.IO from `server/` as a Render **always-on web service**, listening on `0.0.0.0` and `PORT`. Keep the separately deployed reviewed OIDC service and paid **Render PostgreSQL** private where appropriate. The current `/demo` service is **not** the production backend and does not yet implement this deployment contract. Implement mailbox/ACK transactional workers and test recovery after Render restarts. Separate workers and add **Render Key Value** only after measured need.
+Run hardened Whispr Node.js API + Socket.IO from `server/` as a Render **always-on web service**, listening on `0.0.0.0` and `PORT`. Keep the separately deployed reviewed OIDC service and paid **Render PostgreSQL** private where appropriate. The current `/demo` service is **not** the production backend and refuses to start in production. Deploy only the Next.js `client/` for the current product and configure the Supabase project/migrations separately. Implement mailbox/ACK transactional workers and test recovery after Render restarts. Separate workers and add **Render Key Value** only after measured need.
 
 **Text-only Whispr does not require object storage**. When media ships, configure the Render Media Controller with **server-only Cloudflare R2 credentials**, a private bucket, per-device authorization, size/expiry limits, short-lived R2 S3 presigned URLs and orphan cleanup. Keep the API functional when media is feature-disabled. Never save shared attachments to the Render filesystem or require AWS S3.
 

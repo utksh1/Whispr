@@ -1,11 +1,7 @@
 const { createServer } = require("./src/create-server");
 
 function listenServer(server, config, callback) {
-  if (config.enableDemoTools) {
-    return server.listen(config.port, "127.0.0.1", callback);
-  }
-
-  return server.listen(config.port, callback);
+  return server.listen(config.port, "127.0.0.1", callback);
 }
 
 if (require.main === module) {

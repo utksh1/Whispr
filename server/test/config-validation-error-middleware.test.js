@@ -60,6 +60,7 @@ test("loadConfig applies defaults and normalizes values", async () => {
       JWT_SECRET: "  test-only-whispr-jwt-secret-0123456789  ",
       TOKEN_TTL_SECONDS: " 3600 ",
       ENABLE_DEMO_TOOLS: "true",
+      NODE_ENV: "development",
       STORAGE_DRIVER: " filesystem ",
       STORAGE_PATH: " data/my-db.json ",
       DATABASE_URL: " postgres://localhost/db ",
@@ -123,6 +124,30 @@ test("production config rejects demo mutation tools", async () => {
       assert.throws(
         () => loadConfig(),
         /ENABLE_DEMO_TOOLS cannot be enabled in production/
+      );
+    }
+  );
+});
+
+test("non-development modes do not enable demo mutation tools", async () => {
+  for (const NODE_ENV of ["test", "staging"]) {
+    await withEnv({ NODE_ENV, ENABLE_DEMO_TOOLS: "true", JWT_SECRET: "test-only-whispr-jwt-secret-0123456789" }, () => {
+      assert.equal(loadConfig().enableDemoTools, false);
+    });
+  }
+});
+
+test("legacy Express server cannot start in production even with demo tools disabled", async () => {
+  await withEnv(
+    {
+      NODE_ENV: "production",
+      ENABLE_DEMO_TOOLS: "false",
+      JWT_SECRET: "test-only-whispr-jwt-secret-0123456789",
+    },
+    () => {
+      assert.throws(
+        () => loadConfig(),
+        /legacy Express demo server cannot run in production/
       );
     }
   );

@@ -31,6 +31,7 @@ function createApi(baseUrl) {
 test("register/login/auth/message flow works and never stores plaintext", async () => {
   process.env.CLIENT_ORIGIN = "http://localhost:3000";
   process.env.ENABLE_DEMO_TOOLS = "true";
+  process.env.NODE_ENV = "development";
   process.env.STORAGE_DRIVER = "memory";
 
   const { server, config, repositories } = await createServer();
@@ -286,15 +287,16 @@ test("public root and health routes do not require auth", async () => {
   process.env.CLIENT_ORIGIN = "http://localhost:3000";
   process.env.STORAGE_DRIVER = "memory";
 
-  const { server } = await createServer();
+  const { server, config } = await createServer();
 
-  server.listen(0, "127.0.0.1");
+  listenServer(server, { ...config, port: 0 });
   await once(server, "listening");
 
   const address = server.address();
   const api = createApi(`http://127.0.0.1:${address.port}`);
 
   try {
+    assert.equal(address.address, "127.0.0.1");
     const root = await api("/");
     assert.equal(root.status, 200);
     assert.equal(root.body.service, "Whispr Backend");

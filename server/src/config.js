@@ -44,10 +44,15 @@ function loadConfig() {
   const port = parsePositiveInteger(process.env.PORT, 4000);
   const allowedOrigins = parseAllowedOrigins(process.env.CLIENT_ORIGIN);
   const nodeEnv = normalizeString(process.env.NODE_ENV, "development").toLowerCase();
-  const enableDemoTools = parseBoolean(process.env.ENABLE_DEMO_TOOLS);
+  const demoToolsRequested = parseBoolean(process.env.ENABLE_DEMO_TOOLS);
+  const enableDemoTools = nodeEnv === "development" && demoToolsRequested;
 
-  if (nodeEnv === "production" && enableDemoTools) {
+  if (nodeEnv === "production" && demoToolsRequested) {
     throw new Error("ENABLE_DEMO_TOOLS cannot be enabled in production");
+  }
+
+  if (nodeEnv === "production") {
+    throw new Error("The legacy Express demo server cannot run in production");
   }
 
   // Always allow the server's own origin and 127.0.0.1 for the Swagger UI

@@ -22,7 +22,7 @@ function createSwaggerSpec(config) {
       ],
       servers: [
         {
-          url: `http://${config.enableDemoTools ? "127.0.0.1" : "localhost"}:${config.port}`,
+          url: `http://127.0.0.1:${config.port}`,
           description: "Development server",
         },
       ],
