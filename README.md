@@ -76,7 +76,7 @@ The current repository has **one production messaging path** (`/app`) and one **
 
 The current code should not handle real sensitive conversations without additional review. Known issues include:
 
-- The local-only Express demo server still has a **predictable default JWT secret** when configuration is missing; it is not permitted to start in production and must not be exposed publicly.
+- The local-only Express demo server requires an explicit `JWT_SECRET` and rejects missing values, values shorter than 32 UTF-8 bytes, and known placeholders. It refuses to start in production and must not be exposed publicly.
 - The privileged demo admin route uses a server-only Supabase secret and is now denied in production; if explicitly enabled during local development, it must remain on localhost with disposable data.
 - Persisting exported private-key material in ordinary browser storage increases exposure to XSS and malicious same-origin JavaScript.
 - The legacy encrypted-backup process is entangled with sign-in credentials; changing authentication can make old backups inaccessible.
@@ -418,7 +418,7 @@ npm install
 cp .env.example .env
 ```
 
-**Before starting:** edit `server/.env`, replace the placeholder `JWT_SECRET` with a unique high-entropy secret, and disable `ENABLE_DEMO_TOOLS` outside a tightly isolated test session. The current code has a fallback-secret problem; do not expose this server publicly even if the example file has been edited.
+**Before starting:** edit `server/.env`, set the blank `JWT_SECRET` to a unique high-entropy value, and leave `ENABLE_DEMO_TOOLS` off outside a tightly isolated local test session. The demo remains loopback-only and is not a production server.
 
 ```bash
 npm start
@@ -485,7 +485,7 @@ Whispr is evolving **inside the current repository**. The sequence prioritizes a
 
 | Phase | Objective | Exit condition |
 | --- | --- | --- |
-| **1 — Secure the prototype** | Fix predictable JWT secret, isolate privileged routes, reconcile old schema, establish CI gates | No insecure defaults; known risks have verified tests |
+| **1 — Secure the prototype** | Verify explicit JWT secret validation, isolate privileged routes, reconcile old schema, establish CI gates | No insecure defaults; known risks have verified tests |
 | **2 — Local-first foundation** | Protected local database, outbox/inbox, crash-safe cryptographic state, storage lifecycle | Data survives expected crashes and retries without state corruption |
 | **3 — Identity and protocol** | Select reviewed E2EE library, trusted key bundles, device enrollment/revocation, OIDC account mapping | Peer verification and cross-device auth-negative tests pass |
 | **4 — Durable messaging** | Render-backed pending mailbox, idempotency ledger, outbox worker, ACK, expiry, reconnect sync | No logical duplicate/lost pending messages in crash and retry tests |
