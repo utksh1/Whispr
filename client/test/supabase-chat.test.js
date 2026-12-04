@@ -366,6 +366,10 @@ describe("supabase chat helpers", () => {
       },
     });
 
+    expect(insertBuilder.select).toHaveBeenCalledWith(
+      "id, conversation_key, sender_key_id, receiver_key_id, sender_username, receiver_username, ciphertext, nonce, salt, version, created_at, tampered"
+    );
+
     await expect(listConversationMessages("self-id", "peer-id")).resolves.toEqual([
       {
         id: "msg-1",
@@ -382,17 +386,24 @@ describe("supabase chat helpers", () => {
         tampered: false,
       },
     ]);
+    expect(listBuilder.select).toHaveBeenCalledWith(
+      "id, conversation_key, sender_key_id, receiver_key_id, sender_username, receiver_username, ciphertext, nonce, salt, version, created_at, tampered"
+    );
   });
 
-  it("deletes a conversation by conversation key", async () => {
-    const deleteBuilder = makeBuilder({ data: null, error: null });
-    fromMock.mockReturnValueOnce(deleteBuilder);
-
+  it("hides conversation history for the session account through the RPC", async () => {
+    rpcMock.mockResolvedValueOnce({ error: null });
     const { deleteConversationMessages } = await import("../src/lib/supabase-chat");
     await expect(deleteConversationMessages("self-id", "peer-id")).resolves.toBeUndefined();
+    expect(rpcMock).toHaveBeenCalledWith("hide_conversation_messages", { peer_id: "peer-id" });
+    expect(fromMock).not.toHaveBeenCalled();
+  });
 
-    expect(deleteBuilder.delete).toHaveBeenCalled();
-    expect(deleteBuilder.eq).toHaveBeenCalledWith("conversation_key", "peer-id_self-id");
+  it("surfaces an error if local conversation hiding could not be saved", async () => {
+    const failure = { message: "Database unavailable" };
+    rpcMock.mockResolvedValueOnce({ error: failure });
+    const { deleteConversationMessages } = await import("../src/lib/supabase-chat");
+    await expect(deleteConversationMessages("self-id", "peer-id")).rejects.toBe(failure);
   });
 
   it("subscribes to Supabase realtime and signs out safely", async () => {
