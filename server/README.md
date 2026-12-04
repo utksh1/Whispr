@@ -94,6 +94,15 @@ Do not add a permanent server-side messages archive to the target architecture o
 
 See [Architecture](../Docs/04_System_Architecture.md), [API](../Docs/09_API_Design.md), [Database](../Docs/08_Database_Design.md), [Roadmap](../Docs/10_Development_Roadmap.md).
 
+### Staged profile privacy release
+
+Before deploying profile grants, verify the repository's earlier Supabase migrations pass against both a clean disposable database and a representative upgrade fixture. Stage the following releases separately:
+
+1. Apply the additive `20261203155900_add_profile_public_key_compat.sql` only. This makes the existing `public_key` projection usable on baseline schemas while preserving existing populated values. Do not use a deployment that automatically applies the restrictive migration in this step.
+2. Deploy the client with explicit profile projections. Smoke test sign-in, discovery, profile creation/key publishing, backup flags, and profile change subscriptions. Verify email is sourced from the authenticated account, never from a browser-visible profile. Retire stale app bundles that select all profile columns before changing grants.
+3. Apply `20261203160000_restrict_profile_email_reads.sql`, then run `cd server && supabase test db supabase/tests/profile_privacy.test.sql` against the disposable local target from the repo root. Confirm allowed directory reads and private-email denials as actual PostgREST roles in staging, and inspect profile realtime event payloads for absence of email if profile changes are published.
+
+Do not fall back to regranting browser email access as a routine deployment rollback. If the restrictive migration is already deployed, roll the app forward to the compatible projection instead of deploying a previous wildcard client.
 ### Filesystem adapter durability
 
 The filesystem adapter is for a single local process. It loads its snapshot once per repository instance (restart to reload), serializes mutations, synchronizes each private temporary file before atomic replacement, and rejects persistence errors. Initialization fails closed if the snapshot cannot be read or parsed. There is no cross-process writer lock or parent-directory synchronization, so do not share a snapshot across replicas or assume the last rename survives power loss. Use a transactional database for multi-process or crash-durability requirements.
