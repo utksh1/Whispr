@@ -584,14 +584,15 @@ export async function listConversationMessages(selfUserId, peerUserId) {
     .from("messages")
     .select("*")
     .eq("conversation_key", conversationKeyFor(selfUserId, peerUserId))
-    .order("created_at", { ascending: true })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(100);
 
   if (error) {
     throw error;
   }
 
-  return (data || []).map(mapMessageRow);
+  return (data || []).map(mapMessageRow).reverse();
 }
 
 export async function deleteConversationMessages(selfUserId, peerUserId) {
@@ -605,7 +606,7 @@ export async function deleteConversationMessages(selfUserId, peerUserId) {
   }
 }
 
-export function subscribeToSupabaseMessages(onChange) {
+export function subscribeToSupabaseMessages(onChange, onSubscribed) {
   const channel = supabase
     .channel("whispr-messages")
     .on(
@@ -617,7 +618,9 @@ export function subscribeToSupabaseMessages(onChange) {
       },
       onChange
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") onSubscribed?.();
+    });
 
   return () => {
     supabase.removeChannel(channel);
