@@ -27,6 +27,10 @@ export const readReadiness = `
     WHERE nspname = 'whispr_app'
       AND pg_catalog.has_schema_privilege(oid, 'USAGE')
   ) AS schema_usable,
+  COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('whispr_app.accounts'), 'SELECT'), false)
+    AND COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('whispr_app.auth_flows'), 'SELECT'), false)
+    AND COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('whispr_app.sessions'), 'SELECT'), false)
+    AS auth_tables_usable,
   COALESCE((
     SELECT json_agg(history ORDER BY history.version) FROM (${readHistory}) AS history
   ), '[]'::json) AS history

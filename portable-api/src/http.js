@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 
-export function healthServer(isReady) {
+export function healthServer(isReady, handle = async () => false) {
   let draining = false;
   let probe;
   const server = createServer(async (req, res) => {
@@ -8,7 +8,11 @@ export function healthServer(isReady) {
       res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra });
       res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ status }));
     };
-    if (req.url !== '/livez' && req.url !== '/readyz') return send(404, 'not_found');
+    if (req.url !== '/livez' && req.url !== '/readyz') {
+      if (draining) return send(503, 'not_ready');
+      if (await handle(req, res)) return;
+      return send(404, 'not_found');
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return send(405, 'method_not_allowed', { allow: 'GET, HEAD' });
     }

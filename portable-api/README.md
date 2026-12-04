@@ -1,6 +1,6 @@
 # Whispr portable API foundation
 
-This is the standalone foundation for [Whispr #35](https://github.com/utksh1/Whispr/issues/35). It uses standard PostgreSQL and a non-root OCI image. The only routes are `GET/HEAD /livez` and `GET/HEAD /readyz`. Google sign-in, sessions, messaging, and the web-client cutover are separate steps. The existing `/app` Supabase path and legacy demo are unchanged.
+This is the standalone foundation for [Whispr #35](https://github.com/utksh1/Whispr/issues/35). It uses standard PostgreSQL and a non-root OCI image. It always exposes `GET/HEAD /livez` and `GET/HEAD /readyz`. Google sign-in and Whispr sessions are opt-in; messaging and the web-client cutover are separate steps. The existing `/app` Supabase path and legacy demo are unchanged.
 
 ## Local Compose
 
@@ -49,3 +49,22 @@ Keep PostgreSQL on a private network and restrict access to the two roles. Do no
 ## Verification
 
 `npm ci && npm test` runs configuration, manifest, and HTTP tests. `npm run test:db` requires a freshly provisioned disposable database and both role credentials; it deliberately changes a migration checksum and removes its disposable application schema to test failure behavior, so **never point it at a shared or hosted database**. The Portable API CI also builds and starts the container, checks readiness before and after migrations, runs migrations twice, and verifies shutdown and Compose startup. It also runs the database regression suite against a separate fresh volume.
+
+## Optional Google sign-in and Whispr sessions
+
+Leave all four settings unset to disable authentication routes. To enable them, inject the Google OAuth web-client credentials into the **API server only** and configure:
+
+| Setting | Purpose |
+| --- | --- |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web client; keep the secret on the server |
+| `WHISPR_API_ORIGIN` | Public API origin, e.g. `https://api.example.com` |
+| `WHISPR_WEB_ORIGIN` | Exact allowed web origin and return destination, e.g. `https://app.example.com` |
+
+Use exactly those URL origins with no paths or trailing slash. Register `<WHISPR_API_ORIGIN>/auth/google/callback` exactly in Google's redirect URI settings. Use HTTPS and a same-site pair of frontend/API origins (or the same origin); unrelated sites are not supported by the Lax session cookie. HTTP loopback is allowed only outside production. For Compose, pass the four settings explicitly to the API container through a private override or deployment secret manager; the checked-in stack leaves them disabled. Restart or redeploy to change these settings.
+
+- Navigate the browser to `GET /auth/google` to start Google sign-in. The callback consumes a short-lived, single-use flow and maps the verified issuer and subject to a Whispr account. It never links by email or returns Google tokens.
+- Use credentialed `GET /auth/session` to fetch the current internal account ID. API-origin cookies are host-only, HttpOnly, and Secure on HTTPS. Sessions expire after seven days and re-sign-in revokes the previous session for that browser.
+- Use credentialed `POST /auth/logout` from the configured web origin with header `X-Whispr-CSRF: 1`. Logout revokes the server-side session and clears its cookie. It does not log the browser out of Google.
+- Put an edge rate limit on the public auth endpoints and configure the reverse proxy to omit login callback query strings from access logs. They can contain short-lived OAuth codes and state. Do not log database bind values for auth queries; they include short-lived flow data. Socket.IO authentication, frontend integration, and existing account recovery are later roadmap steps.
+
+Before release, use a separate Google web client and an HTTPS staging origin. In a browser, verify sign-in returns to the intended staging page, session lookup returns the internal account ID, logout returns 204 and invalidates the cookie, and an unapproved web origin cannot use the session API. The checked-in tests use a local mock issuer with real signed tokens; they do not use a live Google client or modify Supabase.
