@@ -31,7 +31,7 @@ import {
   hydrateStoredIdentity,
   serializeIdentity,
 } from "@/lib/crypto";
-import { createConversationWriteGate, decryptConversationMessages, isCurrentConversation, isCurrentConversationRequest, mergeConversationMessage } from "@/lib/chat";
+import { changeConversationDraft, conversationDraftScope, createConversationWriteGate, decryptConversationMessages, isCurrentConversation, isCurrentConversationRequest, mergeConversationMessage } from "@/lib/chat";
 import { buildScopedStorageKey, readStoredJson, writeStoredJson } from "@/lib/storage";
 import { TopAppBar } from "@/components/ui/TopAppBar";
 import { Sidebar } from "@/components/ui/Sidebar";
@@ -85,13 +85,13 @@ function resetWorkspaceState({
   setContacts,
   setSelectedPeer,
   setMessages,
-  setMessageDraft,
+  resetMessageDrafts,
   setIdentity,
 }) {
   setContacts([]);
   setSelectedPeer(null);
   setMessages([]);
-  setMessageDraft("");
+  resetMessageDrafts();
   setIdentity(emptyIdentity());
 }
 
@@ -171,13 +171,14 @@ export default function AppSurface() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPeer, setSelectedPeer] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [messageDraft, setMessageDraftValue] = useState("");
-  const draftRevisionRef = useRef(0);
+  const [messageDrafts, setMessageDrafts] = useState(() => new Map());
+  const activeDraftScope = conversationDraftScope(accountUser?.id, getPeerIdentity(selectedPeer));
+  const messageDraft = messageDrafts.get(activeDraftScope)?.value ?? "";
   const [conversationWriteGate] = useState(createConversationWriteGate);
   const setMessageDraft = useCallback((value) => {
-    draftRevisionRef.current += 1;
-    setMessageDraftValue(value);
-  }, []);
+    setMessageDrafts((drafts) => changeConversationDraft(drafts, activeDraftScope, value));
+  }, [activeDraftScope]);
+  const resetMessageDrafts = useCallback(() => setMessageDrafts(new Map()), []);
   const [status, setStatus] = useState("Opening your secure workspace...");
   const [error, setError] = useState("");
   const [isBusy, setIsBusy] = useState(false);
@@ -326,7 +327,7 @@ export default function AppSurface() {
             setContacts,
             setSelectedPeer,
             setMessages,
-            setMessageDraft,
+            resetMessageDrafts,
             setIdentity,
           });
           keyPublishAttemptRef.current = 0;
@@ -463,10 +464,9 @@ export default function AppSurface() {
       messageMutationVersionRef.current += 1;
       selectedPeerRef.current = peer;
       setMessages([]);
-      setMessageDraft("");
     }
     setSelectedPeer(peer);
-  }, [setMessageDraft]);
+  }, []);
 
   const refreshContacts = useCallback(async () => {
     if (!accountUserRef.current) {
@@ -726,13 +726,14 @@ export default function AppSurface() {
 
   async function handleSendMessage(event) {
     event.preventDefault();
-    const draft = messageDraft.trim();
-    const draftRevision = draftRevisionRef.current;
+    const submittedDraft = messageDrafts.get(activeDraftScope);
+    const draft = submittedDraft?.value.trim();
     const targetUser = accountUserRef.current;
     const targetPeer = selectedPeerRef.current;
     const conversationGeneration = conversationGenerationRef.current;
     const targetPeerIdentity = getPeerIdentity(targetPeer);
-    if (!targetUser || !targetPeer || !draft || targetPeerIdentity !== getPeerIdentity(selectedPeer)) return;
+    if (!targetUser || !targetPeer || !draft ||
+        activeDraftScope !== conversationDraftScope(targetUser.id, targetPeerIdentity)) return;
 
     if (!isIdentityPublicKeyUploaded(identityRef.current, profileRef.current)) {
       setError(
@@ -760,6 +761,9 @@ export default function AppSurface() {
         receiver,
         encryptedMessage,
       });
+      setMessageDrafts((drafts) =>
+        changeConversationDraft(drafts, activeDraftScope, "", submittedDraft)
+      );
       const [decryptedMessage] = await decryptMessages([savedMessage]);
 
       if (targetUser.id !== accountUserRef.current?.id || !isCurrentConversation({
@@ -776,7 +780,8 @@ export default function AppSurface() {
       setMessages((currentMessages) =>
         mergeConversationMessage(currentMessages, decryptedMessage)
       );
-      if (draftRevisionRef.current === draftRevision) setMessageDraft("");
+      // The mutation invalidated any earlier history request. Refresh now, not on the next poll.
+      void refreshConversation();
     } catch (e) {
       setError(readableSupabaseError(e));
     } finally {
@@ -795,7 +800,7 @@ export default function AppSurface() {
         setContacts,
         setSelectedPeer,
         setMessages,
-        setMessageDraft,
+        resetMessageDrafts,
         setIdentity,
       });
       keyPublishAttemptRef.current = 0;

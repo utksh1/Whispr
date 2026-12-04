@@ -248,3 +248,15 @@ export function createConversationWriteGate() {
     },
   };
 }
+
+export function conversationDraftScope(accountId, peerIdentity) {
+  return accountId && peerIdentity ? JSON.stringify([accountId, peerIdentity]) : null;
+}
+
+export function changeConversationDraft(drafts, scope, value, expectedDraft) {
+  if (!scope || (expectedDraft && drafts.get(scope) !== expectedDraft)) return drafts;
+  const next = new Map(drafts);
+  if (value) next.set(scope, { value });
+  else next.delete(scope);
+  return next;
+}

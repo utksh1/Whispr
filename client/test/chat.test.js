@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  changeConversationDraft,
+  conversationDraftScope,
   createConversationWriteGate,
   isCurrentConversation,
   isCurrentConversationRequest,
@@ -115,5 +117,28 @@ describe("conversation write gate", () => {
     expect(gate.acquire()).toBeNull();
     releaseDelete();
     expect(gate.acquire()).toBeTypeOf("function");
+  });
+});
+
+describe("conversation draft ownership", () => {
+  const peerA = conversationDraftScope("self", "A");
+  const peerB = conversationDraftScope("self", "B");
+
+  it("keeps the draft in its conversation when a send fails after switching peers", () => {
+    const draftA = changeConversationDraft(new Map(), peerA, "retry this");
+    const draftB = changeConversationDraft(draftA, peerB, "separate draft");
+    // No clear on failed persistence; returning to A sees only its submitted text.
+    expect(draftB.get(peerA)?.value).toBe("retry this");
+    expect(draftB.get(peerB)?.value).toBe("separate draft");
+    expect(draftB.get(conversationDraftScope("other-account", "A"))).toBeUndefined();
+  });
+
+  it("clears only the submitted draft without discarding a newer edit or the other peer's draft", () => {
+    const a = changeConversationDraft(new Map(), peerA, "submitted");
+    const submitted = a.get(peerA);
+    const ab = changeConversationDraft(a, peerB, "next chat");
+    expect(changeConversationDraft(ab, peerA, "", submitted).get(peerB)?.value).toBe("next chat");
+    const edited = changeConversationDraft(ab, peerA, "submitted");
+    expect(changeConversationDraft(edited, peerA, "", submitted)).toBe(edited);
   });
 });
