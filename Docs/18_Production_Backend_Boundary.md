@@ -1,6 +1,6 @@
 # Production Backend Boundary
 
-**Status:** Accepted as the interim production boundary for the current repository revision  
+**Status:** Accepted as the interim production boundary for the current repository revision
 **Scope:** `/app`, `/demo`, `client/`, and `server/`
 
 ## Decision

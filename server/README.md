@@ -33,7 +33,9 @@ npm start
 
 Health: `curl http://127.0.0.1:4000/health`.
 
-**Local-only boundary:** this Express service refuses startup when `NODE_ENV=production` and the entry point always binds to `127.0.0.1`. Do not publish or proxy that listener. Tampering tools are off by default, require `NODE_ENV=development` and `ENABLE_DEMO_TOOLS=true`, and are omitted from OpenAPI when disabled. The current config still has a predictable fallback `JWT_SECRET` until the separate fail-closed secret change is merged.
+**Local-only boundary:** this Express service refuses startup when `NODE_ENV=production` and the entry point always binds to `127.0.0.1`. Do not publish or proxy that listener. Tampering tools are off by default, require `NODE_ENV=development` and `ENABLE_DEMO_TOOLS=true`, and are omitted from OpenAPI when disabled.
+
+**JWT secret requirement:** the server now fails startup if `JWT_SECRET` is missing, shorter than 32 UTF-8 bytes, or an obvious low-diversity or example value. These checks are not an entropy guarantee. Generate a unique secret with `openssl rand -hex 32` and place it in the server environment. The example file intentionally leaves the value blank. On rotation, update the secret on all instances together; existing signed sessions will be invalid and users will need to sign in again. Never reuse a secret across environments.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
 
@@ -62,7 +64,7 @@ Read [Scalability and Caching](../Docs/13_Scalability_and_Caching.md) for propos
 
 ## Self-hosted Whispr backend modules (TARGET / NOT IMPLEMENTED)
 
-**New production responsibility:** Whispr owns all authenticated API/controller logic. The current Express server serves `/demo`; do **not** copy its predictable JWT-secret fallback or demo tampering/admin routes into production.
+**New production responsibility:** Whispr owns all authenticated API/controller logic. The current Express server serves `/demo`; do **not** expose demo tampering/admin routes or reuse the demo signing secret in production.
 
 Target modules in `server/src/modules/`: `auth` (direct Google OIDC verification and stable account mapping), `devices` (enrollment/revocation), `keys` (signed public bundles/prekeys), `mailbox` (pending encrypted envelope API, idempotent ACK), `realtime` (Socket.IO hints), `media` (authorized encrypted file capabilities), `recovery` (opaque E2EE backups). `workers` handle transactional notification outbox, mailbox expiry and media cleanup.
 
