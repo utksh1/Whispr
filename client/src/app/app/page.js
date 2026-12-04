@@ -27,26 +27,15 @@ import {
   decryptIdentityBackup,
   encryptIdentityBackup,
   encryptMessage,
-  generateLocalIdentity,
-  hydrateStoredIdentity,
-  serializeIdentity,
 } from "@/lib/crypto";
 import { decryptConversationMessages } from "@/lib/chat";
-import {
-  buildScopedStorageKey,
-  clearStoredJson,
-  readStoredIdentity,
-  readStoredJson,
-  writeStoredIdentity,
-} from "@/lib/storage";
+import { CorruptIdentityError } from "@/lib/storage";
+import { openAccountIdentity } from "@/lib/device-identity";
 import { TopAppBar } from "@/components/ui/TopAppBar";
 import { Sidebar } from "@/components/ui/Sidebar";
 import { ChatWindow } from "@/components/ui/ChatWindow";
 import { BottomNavBar } from "@/components/ui/BottomNavBar";
 
-const LEGACY_APP_IDENTITY_KEY = "whispr-supabase-identity";
-const APP_IDENTITY_KEY_PREFIX = "whispr-supabase-identity";
-const APP_IDENTITY_KEY = LEGACY_APP_IDENTITY_KEY;
 
 const INITIAL_AUTH_FORM = {
   username: "",
@@ -92,13 +81,13 @@ function resetWorkspaceState({
   setSelectedPeer,
   setMessages,
   setMessageDraft,
-  setIdentity,
+  setIdentityState,
 }) {
   setContacts([]);
   setSelectedPeer(null);
   setMessages([]);
   setMessageDraft("");
-  setIdentity(emptyIdentity());
+  setIdentityState(null);
 }
 
 function getResetFormState(mode, currentState) {
@@ -133,21 +122,19 @@ function emptyIdentity() {
   };
 }
 
-function getAccountIdentityStorageKey(userId) {
-  return buildScopedStorageKey(APP_IDENTITY_KEY_PREFIX, userId);
+const EMPTY_IDENTITY = emptyIdentity();
+
+async function assertCurrentIdentityAccount(accountId) {
+  if ((await getCurrentSupabaseUser())?.id !== accountId) {
+    throw new Error("identity_account_changed");
+  }
 }
 
-function canMigrateLegacyIdentity(storedIdentity, profile) {
-  if (!storedIdentity?.publicKey || !profile?.publicKey) {
-    return false;
+function identityErrorMessage(error) {
+  if (error instanceof CorruptIdentityError) {
+    return "Your stored device keys could not be read. Sign out and sign back in with your password to attempt encrypted-backup recovery. The stored keys have not been replaced.";
   }
-
-  return Boolean(
-    profile.activePublicKeyId &&
-      storedIdentity.currentKeyId &&
-      profile.activePublicKeyId === storedIdentity.currentKeyId &&
-      profile.publicKey === storedIdentity.publicKey
-  );
+  return "Secure device keys could not be opened. Check browser storage and try again. The stored keys have not been replaced.";
 }
 
 function AuthFieldCard({ children, className = "" }) {
@@ -168,7 +155,9 @@ export default function AppSurface() {
   const [formState, setFormState] = useState(INITIAL_AUTH_FORM);
   const [accountUser, setAccountUser] = useState(null);
   const [profile, setProfile] = useState(null);
-  const [identity, setIdentity] = useState(emptyIdentity);
+  const [identityState, setIdentityState] = useState(null);
+  const identity = identityState && identityState.accountId === accountUser?.id ? identityState.value : EMPTY_IDENTITY;
+  const passwordAuthInProgressRef = useRef(false);
   const [contacts, setContacts] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPeer, setSelectedPeer] = useState(null);
@@ -188,7 +177,6 @@ export default function AppSurface() {
   const keyPublishAttemptRef = useRef(0);
   const keyPublishTimerRef = useRef(null);
   const keyPublishInFlightRef = useRef(false);
-  const identitySaveRef = useRef(Promise.resolve());
   const pathname = usePathname();
   const router = useRouter();
   const isSessionAuthenticated = Boolean(accountUser);
@@ -223,7 +211,8 @@ export default function AppSurface() {
         oauthStateRef.current = oauthState;
 
         const user = await getCurrentSupabaseUser();
-        let hydratedIdentity = emptyIdentity();
+        let hydratedIdentity = null;
+        let storageError = null;
         let nextProfile = null;
 
         if (user) {
@@ -238,33 +227,25 @@ export default function AppSurface() {
             nextProfile = await ensureProfile(user);
           }
 
-          const storageKey = getAccountIdentityStorageKey(user.id);
-          const storedIdentity = await readStoredIdentity(storageKey);
-          const legacyStoredIdentity = readStoredJson(storageKey);
-          const legacyIdentity = readStoredJson(LEGACY_APP_IDENTITY_KEY);
-          const identityToMigrate = legacyStoredIdentity ||
-            (canMigrateLegacyIdentity(legacyIdentity, nextProfile) ? legacyIdentity : null);
-
-          if (storedIdentity) {
-            hydratedIdentity = await hydrateStoredIdentity(storedIdentity);
-          } else if (identityToMigrate) {
-            hydratedIdentity = await hydrateStoredIdentity(identityToMigrate);
-            await writeStoredIdentity(storageKey, await serializeIdentity(hydratedIdentity));
-            clearStoredJson(storageKey);
-            if (identityToMigrate === legacyIdentity) {
-              clearStoredJson(LEGACY_APP_IDENTITY_KEY);
+          try {
+            ({ identity: hydratedIdentity } = await openAccountIdentity(user.id, nextProfile, {
+              assertCurrentAccount: assertCurrentIdentityAccount,
+              allowCreate: !nextProfile?.activePublicKeyId,
+            }));
+            if (!hydratedIdentity) {
+              storageError = "This browser has no keys for this account. Use the original device or sign in with your password to restore an encrypted backup.";
             }
-          } else {
-            hydratedIdentity = await generateLocalIdentity();
-            await writeStoredIdentity(storageKey, await serializeIdentity(hydratedIdentity));
+          } catch (error) {
+            storageError = identityErrorMessage(error);
           }
         }
 
         if (cancelled) return;
 
-        setIdentity(hydratedIdentity);
+        setIdentityState(hydratedIdentity ? { accountId: user.id, value: hydratedIdentity } : null);
         setAccountUser(user);
         setProfile(nextProfile);
+        if (storageError) setError(storageError);
 
         // Only clear callback params after auth has actually been restored or the callback failed.
         if (
@@ -317,7 +298,11 @@ export default function AppSurface() {
   }, [pathname, router]);
 
   useEffect(() => {
+    let revision = 0;
     const unsubscribe = subscribeToSupabaseAuth(async (user) => {
+      const expectedRevision = ++revision;
+      // The password flow restores and writes the identity before making it active.
+      if (user && passwordAuthInProgressRef.current) return;
       try {
         if (!user) {
           setAccountUser(null);
@@ -327,14 +312,38 @@ export default function AppSurface() {
             setSelectedPeer,
             setMessages,
             setMessageDraft,
-            setIdentity,
+            setIdentityState,
           });
           keyPublishAttemptRef.current = 0;
           setStatus("Log in or create an account to start a private conversation.");
           return;
         }
 
+        const previousId = accountUserRef.current?.id;
+        const accountChanged = previousId && previousId !== user.id;
+        if (accountChanged) {
+          resetWorkspaceState({
+            setContacts, setSelectedPeer, setMessages, setMessageDraft, setIdentityState,
+          });
+          setAccountUser(user);
+          setProfile(null);
+        }
         const nextProfile = await ensureProfile(user);
+        if (revision !== expectedRevision || passwordAuthInProgressRef.current) return;
+        if (accountChanged) {
+          try {
+            const { identity: localIdentity } = await openAccountIdentity(user.id, nextProfile, {
+              assertCurrentAccount: assertCurrentIdentityAccount,
+              allowCreate: false,
+            });
+            if (revision !== expectedRevision || passwordAuthInProgressRef.current) return;
+            if (localIdentity) setIdentityState({ accountId: user.id, value: localIdentity });
+            else setError("This browser has no keys for this account. Sign in with your password to restore an encrypted backup.");
+          } catch (error) {
+            if (revision !== expectedRevision || passwordAuthInProgressRef.current) return;
+            setError(identityErrorMessage(error));
+          }
+        }
         setAccountUser(user);
         setProfile(nextProfile);
         setStatus(`Welcome back, ${nextProfile?.username || user.name}.`);
@@ -348,7 +357,10 @@ export default function AppSurface() {
       }
     });
 
-    return unsubscribe;
+    return () => {
+      revision += 1;
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -380,22 +392,6 @@ export default function AppSurface() {
       window.clearTimeout(timeoutId);
     };
   }, []);
-
-  useEffect(() => {
-    if (!accountUser || !identity.ready || !identity.keyPair) return;
-
-    const storageKey = getAccountIdentityStorageKey(accountUser.id);
-    identitySaveRef.current = identitySaveRef.current
-      .then(async () => {
-        const serialized = await serializeIdentity(identity);
-        await writeStoredIdentity(storageKey, serialized);
-        clearStoredJson(storageKey);
-      })
-      .catch((storageError) => {
-        console.error("[identity] secure local storage failed", storageError);
-        setError("Your identity could not be saved securely on this device. Do not close this tab until storage is available.");
-      });
-  }, [accountUser, identity]);
 
   const syncIdentityBackup = useCallback(async (userId, nextIdentity, password) => {
     if (!userId || !nextIdentity?.ready || !nextIdentity?.keyPair || !password) {
@@ -602,31 +598,10 @@ export default function AppSurface() {
     };
   }, [accountUser, refreshConversation, refreshContacts]);
 
-  async function restoreBackupIfAvailable(user, password, fallbackIdentity) {
-    try {
-      const backup = await getPrivateKeyBackup(user.id);
-
-      if (!backup) {
-        console.info("[auth] no encrypted backup found", { userId: user.id });
-        return fallbackIdentity;
-      }
-
-      const restoredIdentity = await decryptIdentityBackup(backup, password);
-      console.info("[auth] restored encrypted backup", {
-        userId: user.id,
-        keyCount: restoredIdentity.keyring?.length || 0,
-      });
-      setStatus("Restored your encrypted key backup.");
-      return restoredIdentity;
-    } catch (e) {
-      console.error("[auth] backup restore failed, continuing with local identity", e);
-      setStatus("Log in successful, but key backup couldn't be unlocked.");
-      return fallbackIdentity;
-    }
-  }
-
   async function handleAuthSubmit(event) {
     event.preventDefault();
+    if (passwordAuthInProgressRef.current) return;
+    passwordAuthInProgressRef.current = true;
     setError("");
     setIsBusy(true);
     try {
@@ -648,27 +623,35 @@ export default function AppSurface() {
         hasProfile: Boolean(result.profile),
       });
 
+      let opened;
+      try {
+        opened = await openAccountIdentity(result.user.id, result.profile, {
+          assertCurrentAccount: assertCurrentIdentityAccount,
+          allowCreate: !result.profile?.activePublicKeyId,
+          restore: async () => {
+            const backup = await getPrivateKeyBackup(result.user.id);
+            return backup ? decryptIdentityBackup(backup, payload.password) : null;
+          },
+        });
+      } catch (error) {
+        setError(identityErrorMessage(error));
+        return;
+      }
+      if (!opened.identity) {
+        setError("This browser has no keys for this account, and no encrypted backup was found. Use your original device.");
+        return;
+      }
       setAccountUser(result.user);
       setProfile(result.profile);
-      const storageKey = getAccountIdentityStorageKey(result.user.id);
-      const storedIdentity = await readStoredIdentity(storageKey);
-      const legacyIdentity = readStoredJson(storageKey);
-      const localIdentity = storedIdentity
-        ? await hydrateStoredIdentity(storedIdentity)
-        : legacyIdentity
-        ? await hydrateStoredIdentity(legacyIdentity)
-        : await generateLocalIdentity();
-
-      if (!storedIdentity && legacyIdentity) {
-        await writeStoredIdentity(storageKey, await serializeIdentity(localIdentity));
-        clearStoredJson(storageKey);
+      setIdentityState({ accountId: result.user.id, value: opened.identity });
+      if (!opened.backupWarning && !opened.backupPresent) {
+        await syncIdentityBackup(result.user.id, opened.identity, payload.password);
       }
-      const nextIdentity = await restoreBackupIfAvailable(result.user, payload.password, localIdentity);
-      await writeStoredIdentity(storageKey, await serializeIdentity(nextIdentity));
-      setIdentity(nextIdentity);
-      await syncIdentityBackup(result.user.id, nextIdentity, payload.password);
-
-      if (result.profile?.username) {
+      if (opened.backupWarning) {
+        setStatus("Using your local keys. The encrypted backup could not be opened and was not replaced.");
+      } else if (opened.restored) {
+        setStatus("Restored your encrypted key backup.");
+      } else if (result.profile?.username) {
         setStatus(`Welcome back, ${result.profile.username}.`);
       } else {
         setStatus("Authenticated successfully. Preparing your secure workspace...");
@@ -679,6 +662,7 @@ export default function AppSurface() {
       console.error("[auth] authentication flow failed", e);
       setError(readableSupabaseError(e));
     } finally {
+      passwordAuthInProgressRef.current = false;
       setIsBusy(false);
     }
   }
@@ -749,7 +733,7 @@ export default function AppSurface() {
         setSelectedPeer,
         setMessages,
         setMessageDraft,
-        setIdentity,
+        setIdentityState,
       });
       keyPublishAttemptRef.current = 0;
       setError("");

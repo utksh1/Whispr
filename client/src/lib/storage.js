@@ -1,3 +1,10 @@
+export class CorruptIdentityError extends Error {
+  constructor(cause) {
+    super("Stored device identity could not be read.", { cause });
+    this.name = "CorruptIdentityError";
+  }
+}
+
 function openIdentityDb() {
   return new Promise((resolve, reject) => {
     const request = window.indexedDB.open("whispr-secure-storage", 1);
@@ -50,18 +57,22 @@ export async function readStoredIdentity(key) {
     const entry = await requestValue(transaction.objectStore("identities").get(key));
     if (!entry) return null;
 
-    const plaintext = await window.crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: fromBase64(entry.iv) },
-      entry.key,
-      fromBase64(entry.ciphertext)
-    );
-    return JSON.parse(new TextDecoder().decode(plaintext));
+    try {
+      const plaintext = await window.crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: fromBase64(entry.iv) },
+        entry.key,
+        fromBase64(entry.ciphertext)
+      );
+      return JSON.parse(new TextDecoder().decode(plaintext));
+    } catch (error) {
+      throw new CorruptIdentityError(error);
+    }
   } finally {
     db.close();
   }
 }
 
-export async function writeStoredIdentity(key, value) {
+export async function writeStoredIdentity(key, value, { replaceWrappingKey = false } = {}) {
   if (typeof window === "undefined" || !window.indexedDB) {
     throw new Error("secure_identity_storage_unavailable");
   }
@@ -70,7 +81,7 @@ export async function writeStoredIdentity(key, value) {
   try {
     const readTransaction = db.transaction("identities", "readonly");
     const existing = await requestValue(readTransaction.objectStore("identities").get(key));
-    const wrappingKey = existing?.key || await window.crypto.subtle.generateKey(
+    const wrappingKey = (!replaceWrappingKey && existing?.key) || await window.crypto.subtle.generateKey(
       { name: "AES-GCM", length: 256 },
       false,
       ["encrypt", "decrypt"]
@@ -101,7 +112,7 @@ export async function writeStoredIdentity(key, value) {
 
 export async function clearStoredIdentity(key) {
   if (typeof window === "undefined" || !window.indexedDB) {
-    return;
+    throw new Error("secure_identity_storage_unavailable");
   }
 
   const db = await openIdentityDb();
