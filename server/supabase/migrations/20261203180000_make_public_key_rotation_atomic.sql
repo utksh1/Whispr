@@ -106,6 +106,7 @@ declare
   current_user_id uuid := auth.uid();
   current_username text;
   existing_owner uuid;
+  existing_public_key text;
   changed_rows integer;
   profile_result jsonb;
 begin
@@ -130,13 +131,15 @@ begin
     raise exception 'profile_not_found';
   end if;
 
-  select user_id
-    into existing_owner
+  select user_id, public_key
+    into existing_owner, existing_public_key
     from public.user_keys
     where key_id = p_key_id
     for update;
 
-  if found and existing_owner <> current_user_id then
+  -- A key identifier refers to immutable material, including after rotation.
+  if found and (existing_owner is distinct from current_user_id
+    or existing_public_key is distinct from p_public_key) then
     raise exception 'public_key_id_in_use';
   end if;
 
@@ -155,11 +158,13 @@ begin
   )
   on conflict (key_id) do update
     set username = excluded.username,
-        public_key = excluded.public_key,
         is_active = true,
         revoked_at = null,
         updated_at = now()
-    where public.user_keys.user_id = excluded.user_id;
+    -- Enforce the same invariant even if the initially absent ID was inserted
+    -- by a concurrent transaction before this statement reached the index.
+    where public.user_keys.user_id = excluded.user_id
+      and public.user_keys.public_key = excluded.public_key;
 
   get diagnostics changed_rows = row_count;
   if changed_rows = 0 then
