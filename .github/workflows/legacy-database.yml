@@ -28,7 +28,8 @@ jobs:
           persist-credentials: false
       - uses: supabase/setup-cli@v1
         with:
-          version: 3.5.0
+          # This interim stack still uses the checked-in CLI v2 config format.
+          version: '2.122.1'
       - run: supabase db start
       - run: supabase db reset --local --no-seed
       - run: supabase test db
