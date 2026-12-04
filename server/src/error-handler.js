@@ -4,7 +4,9 @@ function errorHandler(error, req, res, next) {
     return;
   }
 
-  const statusCode = error.statusCode || 500;
+  const payloadTooLarge = error.type === "entity.too.large";
+  const statusCode = payloadTooLarge ? 413 : error.statusCode || 500;
+  const errorCode = payloadTooLarge ? "payload_too_large" : error.code || "internal_error";
   let details;
 
   if (error.code === "invalid_request" && error.message) {
@@ -16,7 +18,7 @@ function errorHandler(error, req, res, next) {
   }
 
   res.status(statusCode).json({
-    error: error.code || "internal_error",
+    error: errorCode,
     ...(details ? { details } : {}),
   });
 }

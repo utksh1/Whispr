@@ -18,7 +18,7 @@ Node.js, Express, Socket.IO, Zod, Helmet, CORS, dotenv and repository adapters f
 | GET/POST | `/conversations/:peerUsername/messages` | Server-retained demo ciphertext history |
 | POST | `/messages/:messageId/tamper` | **Demo-only** when enabled |
 
-OpenAPI: `http://localhost:4000/openapi.json`; Swagger UI: `http://localhost:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events.
+OpenAPI: `http://localhost:4000/openapi.json`; Swagger UI: `http://localhost:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events. Incoming handshakes are rate-limited by IP, and Socket.IO rejects packets larger than `SOCKET_MAX_HTTP_BUFFER_SIZE`.
 
 ## Start for isolated development
 
@@ -34,6 +34,11 @@ Health: `curl http://localhost:4000/health`.
 **Warning:** `server/src/config.js` currently supplies a **predictable default `JWT_SECRET`** if unset; `server/.env.example` also has a placeholder secret and enables demo tools. Do **not** expose this server publicly until secrets are fail-closed and isolated demo capabilities are disabled.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
+
+Rate and payload controls are configurable with `AUTH_RATE_LIMIT` / `AUTH_RATE_WINDOW_MS` (register and login, per IP), `USER_SEARCH_RATE_LIMIT` / `USER_SEARCH_RATE_WINDOW_MS` (user search, per account), `MESSAGE_RATE_LIMIT` / `MESSAGE_RATE_WINDOW_MS` (message sends, per account), `SOCKET_HANDSHAKE_RATE_LIMIT` / `SOCKET_HANDSHAKE_RATE_WINDOW_MS` (Socket.IO handshakes, per IP), `JSON_BODY_LIMIT` (Express JSON body size) and `SOCKET_MAX_HTTP_BUFFER_SIZE` (Socket.IO packet bytes). Defaults are 10 auth requests per 15 minutes, 60 searches per minute, 30 message sends per minute, 20 socket handshakes per minute, 64 KB HTTP JSON bodies and 1 MB Socket.IO packets. HTTP throttling returns `429` with `error: "rate_limit_exceeded"` and `Retry-After`; oversized HTTP JSON returns `413` with `error: "payload_too_large"`.
+
+**Deployment note:** rate-limit counters are in process memory. They are suitable for this single-process demo server, but do not coordinate across multiple instances or survive restarts. A horizontally scaled deployment must use a shared atomic store (for example Redis) and must configure trusted proxy handling correctly before relying on client IP limits. The server does not trust arbitrary `X-Forwarded-For` headers.
+
 
 Tests:
 
