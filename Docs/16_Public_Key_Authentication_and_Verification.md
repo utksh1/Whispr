@@ -21,7 +21,8 @@ The implementation should use a separate signing key, not reuse an ECDH key for 
 5. Once a signing key has been pinned for a contact/device, a different signing key or an unexpected ECDH key change must trigger a blocking warning. Do not silently replace the pinned key. Re-verification is an explicit user action.
 6. Key rotation is signed by the previously trusted signing key. If the previous signing key is unavailable, require out-of-band re-verification rather than silently trusting the new key.
 7. Device removal/revocation requires an authenticated record bound to the account, device and revision. Reuse the trusted identity established for that device or an explicitly verified account-level revocation authority; the directory alone is not the authority.
-8. For new sends, compare each bundle with the highest accepted revision and terminal revocation state persisted locally for the account/device. A lower revision or a different bundle at the same revision is not current. Keep historical keys for decryption only. A fresh device has no local revision history, so it must not claim rollback protection until trust and state are established again.
+8. Before establishing or extending a sending session, require a recent, independently authenticated device-status response with a bounded validity period. The status authority must not share the key directory’s write trust boundary; verify the account, device, revision and expiry. If status is unavailable or stale, queue locally without encrypting to that device. An invalid or revoked status blocks sending. A directory signature alone cannot prove the latest revocation was delivered.
+9. For new sends, compare each bundle with the highest accepted revision and terminal revocation state persisted locally for the account/device. A lower revision or a different bundle at the same revision is not current. Keep historical keys for decryption only. A fresh device has no local revision history, so it must not claim rollback protection until trust and state are established again.
 
 ## Trust model
 
@@ -42,7 +43,7 @@ The migration should preserve historical keys needed to decrypt old messages. Fo
 - Offer QR display and QR scan / manual fingerprint comparison.
 - Persist verified fingerprints locally, scoped to the authenticated account and contact/device.
 - On any mismatch, stop sending to the changed key until the user explicitly re-verifies.
-- Include the peer key ID and protocol version in message metadata so historical messages can continue to select the correct key.
+- Bind both the sender and recipient ECDH key IDs, their device IDs, and protocol version to authenticated message metadata. Historical decryption selects exactly those two key versions rather than substituting a newer key.
 
 ## Security tests
 
@@ -55,6 +56,8 @@ The migration should preserve historical keys needed to decrypt old messages. Fo
 - Revoked keys cannot be selected for new messages.
 - A previously accepted signed bundle cannot roll back an established revision; a same-revision mismatch is rejected, including after restart.
 - Fresh-device recovery does not silently inherit verified status or claim rollback protection.
+- Stale/unavailable device-status proof queues a send locally; a revoked status blocks it even if the key bundle still verifies.
+- Messages on either side of a sender or recipient rotation resolve the correct historical pair.
 - Legacy unsigned keys remain decrypt-only / visibly unverified during migration.
 
 ## Rollout
