@@ -23,6 +23,7 @@ function withEnv(overrides, fn) {
     DATABASE_URL: process.env.DATABASE_URL,
     DATABASE_CA_CERT: process.env.DATABASE_CA_CERT,
     DISABLE_REALTIME: process.env.DISABLE_REALTIME,
+    NODE_ENV: process.env.NODE_ENV,
   };
 
   Object.assign(process.env, overrides);
@@ -96,6 +97,21 @@ test("PostgreSQL TLS accepts a configured CA bundle", () => {
 test("PostgreSQL TLS rejects an unreadable CA bundle path", () => {
   assert.throws(
     () => buildPostgresSslConfig({ databaseCaCert: "/missing/whispr-ca.pem" })
+  );
+});
+
+test("production config rejects demo mutation tools", async () => {
+  await withEnv(
+    {
+      NODE_ENV: "production",
+      ENABLE_DEMO_TOOLS: "true",
+    },
+    () => {
+      assert.throws(
+        () => loadConfig(),
+        /ENABLE_DEMO_TOOLS cannot be enabled in production/
+      );
+    }
   );
 });
 
