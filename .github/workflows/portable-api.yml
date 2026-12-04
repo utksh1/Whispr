@@ -1,0 +1,86 @@
+name: Portable API CI
+
+on:
+  pull_request:
+    paths: ['portable-api/**', '.github/workflows/portable-api.yml']
+  push:
+    branches: [main]
+    paths: ['portable-api/**', '.github/workflows/portable-api.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Portable API unit tests
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: portable-api
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: portable-api/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  container:
+    name: Portable API and PostgreSQL container smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: portable-api
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare disposable Compose environment
+        run: |
+          umask 077
+          for key in POSTGRES_PASSWORD DB_MIGRATOR_PASSWORD DB_RUNTIME_PASSWORD; do
+            printf '%s=%s\n' "$key" "$(openssl rand -hex 32)" >> .env
+          done
+      - name: Start the image before migrations and check health
+        run: |
+          docker compose build
+          docker compose up -d --wait db
+          docker compose run -d --no-deps --service-ports --name whispr-before-migration api
+          for i in {1..20}; do
+            curl -fsS http://127.0.0.1:8080/livez && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/livez
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/readyz)" = 503
+      - name: Run and repeat migrations; verify isolated API
+        run: |
+          docker compose run --rm migrate
+          docker compose run --rm migrate
+          curl -fsS http://127.0.0.1:8080/readyz
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/demo)" = 404
+          test "$(docker exec whispr-before-migration id -u)" != 0
+          docker stop whispr-before-migration
+          test "$(docker inspect -f '{{.State.ExitCode}}' whispr-before-migration)" = 0
+          docker rm whispr-before-migration
+          docker compose up -d --wait api
+          curl -fsS http://127.0.0.1:8080/readyz
+      - name: Run regression suite against a fresh PostgreSQL volume
+        run: |
+          docker compose down -v
+          docker compose up -d --wait db
+          set -a
+          . ./.env
+          set +a
+          docker compose run --rm --no-deps \
+            -e DB_RUNTIME_USER=whispr_runtime -e DB_RUNTIME_PASSWORD \
+            -v "$PWD/test:/app/test:ro" migrate node --test test/postgres.test.js
+      - name: Tear down disposable stack
+        if: always()
+        run: |
+          docker rm -f whispr-before-migration 2>/dev/null || true
+          docker compose down -v --remove-orphans

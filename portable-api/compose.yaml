@@ -1,0 +1,66 @@
+name: whispr-portable
+x-db-connection: &db-connection
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: whispr
+  DB_TLS_MODE: disable
+  NODE_ENV: development
+
+services:
+  db:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_DB: whispr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?Set DB_MIGRATOR_PASSWORD in .env}
+      DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?Set DB_RUNTIME_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init.sh:/docker-entrypoint-initdb.d/00-whispr.sh:ro
+      - ./db/provision.sql:/opt/whispr/provision.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "whispr"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [data]
+
+  migrate:
+    image: whispr-portable-api:local
+    build: .
+    command: ["node", "src/migrate.js"]
+    environment:
+      <<: *db-connection
+      DB_MIGRATOR_USER: whispr_migrator
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?Set DB_MIGRATOR_PASSWORD in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+
+  api:
+    image: whispr-portable-api:local
+    build: .
+    environment:
+      <<: *db-connection
+      DB_RUNTIME_USER: whispr_runtime
+      DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?Set DB_RUNTIME_PASSWORD in .env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:${WHISPR_PORT:-8080}:8080"]
+    init: true
+    stop_grace_period: 12s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/readyz').then(r => { if (!r.ok) process.exitCode = 1; }, () => { process.exitCode = 1; })"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    networks: [edge, data]
+
+networks:
+  edge: {}
+  data:
+    internal: true
+volumes:
+  db-data: {}

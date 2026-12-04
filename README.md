@@ -481,6 +481,8 @@ The [roadmap](./Docs/10_Development_Roadmap.md) and [threat model](./Docs/06_Thr
 
 ## Implementation roadmap
 
+The standalone [portable API foundation](./portable-api/README.md) provides a PostgreSQL-backed, containerized starting point for the replacement backend. It is separate from the existing Supabase-powered web app and does not switch or deploy it.
+
 Whispr is evolving **inside the current repository**. The sequence prioritizes a correct secure-messaging foundation over adding unnecessary infrastructure.
 
 | Phase | Objective | Exit condition |
