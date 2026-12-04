@@ -192,3 +192,71 @@ export function connectRealtime({
 
   return socket;
 }
+
+export function mergeConversationMessage(messages, incomingMessage) {
+  const nextMessages = new Map(
+    messages.map((message) => [message.id, message])
+  );
+
+  if (incomingMessage?.id && !nextMessages.has(incomingMessage.id)) {
+    nextMessages.set(incomingMessage.id, incomingMessage);
+  }
+
+  return Array.from(nextMessages.values()).sort((left, right) =>
+    left.createdAt.localeCompare(right.createdAt)
+  );
+}
+
+export function isCurrentConversationRequest({
+  requestId,
+  currentRequestId,
+  conversationGeneration,
+  currentConversationGeneration,
+  mutationVersion,
+  currentMutationVersion,
+}) {
+  return (
+    requestId === currentRequestId &&
+    conversationGeneration === currentConversationGeneration &&
+    mutationVersion === currentMutationVersion
+  );
+}
+
+export function isCurrentConversation({
+  conversationGeneration,
+  currentConversationGeneration,
+  peerIdentity,
+  currentPeerIdentity,
+}) {
+  return (
+    conversationGeneration === currentConversationGeneration &&
+    peerIdentity === currentPeerIdentity
+  );
+}
+
+// Guard both send and delete synchronously, before React renders disabled controls.
+export function createConversationWriteGate() {
+  let owner = null;
+  return {
+    acquire() {
+      if (owner) return null;
+      const token = Symbol();
+      owner = token;
+      return () => {
+        if (owner === token) owner = null;
+      };
+    },
+  };
+}
+
+export function conversationDraftScope(accountId, peerIdentity) {
+  return accountId && peerIdentity ? JSON.stringify([accountId, peerIdentity]) : null;
+}
+
+export function changeConversationDraft(drafts, scope, value, expectedDraft) {
+  if (!scope || (expectedDraft && drafts.get(scope) !== expectedDraft)) return drafts;
+  const next = new Map(drafts);
+  if (value) next.set(scope, { value });
+  else next.delete(scope);
+  return next;
+}
