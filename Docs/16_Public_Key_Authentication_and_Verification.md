@@ -15,12 +15,13 @@ A directory operator, compromised account, or attacker able to alter the key rec
 The implementation should use a separate signing key, not reuse an ECDH key for signatures.
 
 1. Each account/device creates a signing key pair (ECDSA P-256 / SHA-256 is available in Web Crypto) independently of its ECDH encryption key pair.
-2. A canonical, versioned key bundle contains the account ID, device ID, ECDH key ID, ECDH public key, signing public key, protocol version, creation time, and optional expiry.
+2. A canonical, versioned key bundle contains the account ID, device ID, ECDH key ID, ECDH public key, signing public key, protocol version, monotonically increasing key revision for that account/device, creation time, and optional expiry. The protocol version does not serve as a key revision.
 3. The device signs the exact canonical bundle bytes. The server stores the bundle, signature, and signing-key identifier. Clients reject malformed bundles, invalid signatures, mismatched account/device identifiers, and expired or revoked keys.
 4. The first-use signing-key fingerprint is displayed as a safety number / QR code. Users can compare it through an independent channel. Until verified, the UI must label the contact as unverified and clearly explain the trust-on-first-use limitation.
 5. Once a signing key has been pinned for a contact/device, a different signing key or an unexpected ECDH key change must trigger a blocking warning. Do not silently replace the pinned key. Re-verification is an explicit user action.
 6. Key rotation is signed by the previously trusted signing key. If the previous signing key is unavailable, require out-of-band re-verification rather than silently trusting the new key.
-7. Device removal/revocation must be represented in the key directory and checked before a key is used for new messages.
+7. Device removal/revocation requires an authenticated record bound to the account, device and revision. Reuse the trusted identity established for that device or an explicitly verified account-level revocation authority; the directory alone is not the authority.
+8. For new sends, compare each bundle with the highest accepted revision and terminal revocation state persisted locally for the account/device. A lower revision or a different bundle at the same revision is not current. Keep historical keys for decryption only. A fresh device has no local revision history, so it must not claim rollback protection until trust and state are established again.
 
 ## Trust model
 
@@ -32,7 +33,7 @@ Trust-on-first-use can detect subsequent key changes but cannot detect an attack
 
 The key directory needs explicit fields for device ID, signing public key, signed bundle, signature, protocol version, creation/expiry, and revocation. Existing unsigned key rows must remain marked legacy/unverified. Do not automatically mark existing contacts verified during migration.
 
-The migration should preserve historical keys needed to decrypt old messages. New message creation should only target a verified bundle (or require a clearly acknowledged unverified first-contact state, depending on the final product decision).
+The migration should preserve historical keys needed to decrypt old messages. For the production rollout, default to blocking new sends until the contact/device is verified; changing to acknowledged first-use sends requires an explicit product decision and separate verification.
 
 ## Client behavior
 
@@ -52,6 +53,8 @@ The migration should preserve historical keys needed to decrypt old messages. Ne
 - A pinned key changing is blocked and surfaced.
 - A valid, explicitly approved rotation is accepted.
 - Revoked keys cannot be selected for new messages.
+- A previously accepted signed bundle cannot roll back an established revision; a same-revision mismatch is rejected, including after restart.
+- Fresh-device recovery does not silently inherit verified status or claim rollback protection.
 - Legacy unsigned keys remain decrypt-only / visibly unverified during migration.
 
 ## Rollout
