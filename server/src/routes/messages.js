@@ -62,7 +62,7 @@ function serializeMessage(message) {
  *       200:
  *         description: List of messages.
  */
-function registerMessageRoutes(app, { config, repositories, io }) {
+function registerMessageRoutes(app, { config, repositories, io, messageLimit }) {
   app.get("/conversations", async (req, res, next) => {
     try {
       const conversations = await repositories.messages.listConversations(req.auth.sub);
@@ -127,7 +127,7 @@ function registerMessageRoutes(app, { config, repositories, io }) {
    *       201:
    *         description: Message sent.
    */
-  app.post("/conversations/:peerUsername/messages", async (req, res, next) => {
+  app.post("/conversations/:peerUsername/messages", messageLimit.middleware, async (req, res, next) => {
     try {
       const input = validate(createMessageSchema, req.body);
       const sender = await repositories.users.findById(req.auth.sub);
