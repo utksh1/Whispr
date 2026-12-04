@@ -1,0 +1,34 @@
+name: Legacy Supabase migration checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/legacy-database.yml'
+      - 'server/supabase/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/legacy-database.yml'
+      - 'server/supabase/**'
+
+permissions:
+  contents: read
+
+jobs:
+  reset-and-test:
+    name: Fresh Supabase reset and pgTAP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.5.0
+      - run: supabase db start
+      - run: supabase db reset --local --no-seed
+      - run: supabase test db
