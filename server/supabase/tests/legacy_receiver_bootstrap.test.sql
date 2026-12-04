@@ -10,12 +10,16 @@ select ok(exists (
 ), 'legacy replay creates the UUID recipient column');
 
 select ok(exists (
-  select 1 from pg_policies
-  where schemaname = 'public'
-    and tablename = 'messages'
-    and policyname = 'messages_delete_participants'
-    and cmd = 'DELETE'
-), 'legacy replay reaches the participant delete policy');
+  select 1
+  from pg_constraint
+  where contype = 'f'
+    and conrelid = 'public.messages'::regclass
+    and confrelid = 'public.profiles'::regclass
+    and conkey = array[(
+      select attnum from pg_attribute
+      where attrelid = 'public.messages'::regclass and attname = 'receiver_id'
+    )]
+), 'recipient identity retains its profile foreign key');
 
 select * from finish();
 rollback;
