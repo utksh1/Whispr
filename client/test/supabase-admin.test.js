@@ -13,7 +13,14 @@ describe("demo admin access", () => {
     expect(isDemoAdminEnabled()).toBe(false);
   });
 
-  it("requires an explicit flag outside production", () => {
+  it.each(["test", "staging"])("does not allow the flag in %s", (mode) => {
+    vi.stubEnv("NODE_ENV", mode);
+    vi.stubEnv("ENABLE_DEMO_ADMIN", "true");
+
+    expect(isDemoAdminEnabled()).toBe(false);
+  });
+
+  it("requires an explicit flag in development", () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("ENABLE_DEMO_ADMIN", "");
 

@@ -27,7 +27,7 @@ Copy `client/.env.example` to `client/.env.local` and replace the Supabase place
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
 NEXT_PUBLIC_SUPABASE_PROJECT_REF=your_project_ref
-NEXT_PUBLIC_API_URL=http://localhost:4000
+NEXT_PUBLIC_API_URL=http://127.0.0.1:4000
 NEXT_PUBLIC_ENABLE_DEMO_SURFACE=false
 ```
 
@@ -35,13 +35,13 @@ Additional realtime/polling flags may be supported by the active source code; in
 
 ## Replacing Supabase in the client (TARGET / NOT IMPLEMENTED)
 
-- Replace `client/src/lib/supabase.js` and browser-direct `supabase-chat.js` with a typed **Whispr API client**, a reviewed self-hosted OIDC login adapter, a protected local conversation store and encrypted outbox.
+- Replace `client/src/lib/supabase.js` and browser-direct `supabase-chat.js` with a typed **Whispr API client**, a login adapter that starts the Whispr backend’s direct Google OIDC flow, a protected local conversation store and encrypted outbox.
 - New client requests must authenticate through Whispr-controlled API controllers; no direct PostgreSQL/PostgREST access and no internal S3 service credentials.
 - Whispr Socket.IO `mailbox:available` events only wake devices to fetch pending envelopes. Persist cryptographic state and message locally **before ACK**; periodically refetch on reconnect, even when no hint arrived.
 - Encrypted media uploads use temporary scoped capabilities from the Media Controller for a private S3-compatible store, not plaintext bytes via the messaging API.
 - Existing users must recover their old password-derived keyring backups with the **old secret** and rekey them under an independent recovery secret before switching login providers. Account linking requires verified identity proof, not matching email.
 
-The current `NEXT_PUBLIC_SUPABASE_*` configuration below is the **canonical production `/app` path for this repository revision**. The separate Express/Socket.IO service is a local demo harness, not a production API. The future self-hosted OIDC/Whispr API target described below is not implemented yet. See [Self-Hosted Backend and Supabase Exit](../Docs/15_Self_Hosted_Backend_and_Supabase_Exit.md).
+The current `NEXT_PUBLIC_SUPABASE_*` configuration above is the **canonical production `/app` path for this repository revision**. The separate Express/Socket.IO service is a local demo harness, not a production API. For the local demo, bind Next.js with `npm run dev -- --hostname 127.0.0.1` from `client/` and add `http://127.0.0.1:3000` to the Express `CLIENT_ORIGIN`. Use disposable demo data. If enabling the privileged demo admin endpoints, use a separate disposable Supabase project; never connect it to production. Atomic key-rotation RPC wiring remains a pending release gate. The portable Whispr API and direct Google OIDC target is not implemented yet. See [Self-Hosted Backend and Supabase Exit](../Docs/15_Self_Hosted_Backend_and_Supabase_Exit.md).
 
 ## Vercel deployment and encrypted media toggle (TARGET)
 

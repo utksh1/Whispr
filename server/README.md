@@ -1,6 +1,6 @@
 # Whispr Server
 
-Express/Socket.IO service used only by the **local `/demo` test harness**. The production `/app` path uses Supabase Auth, PostgreSQL/PostgREST with RLS, and Supabase Realtime. Sensitive atomic operations must use narrowly scoped database RPCs; the key-rotation RPC is a pending release gate. This server is not the production messaging backend.
+Express/Socket.IO service used only by the **local `/demo` test harness**. The production `/app` path uses Supabase Auth, PostgreSQL/PostgREST with RLS, and Supabase Realtime. Atomic key-rotation RPC wiring and database policy changes are pending release gates. This server is not the production messaging backend.
 
 ## Implemented demo stack
 
@@ -18,7 +18,7 @@ Node.js, Express, Socket.IO, Zod, Helmet, CORS, dotenv and repository adapters f
 | GET/POST | `/conversations/:peerUsername/messages` | Server-retained demo ciphertext history |
 | POST | `/messages/:messageId/tamper` | **Demo-only** when enabled |
 
-OpenAPI: `http://localhost:4000/openapi.json`; Swagger UI: `http://localhost:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events.
+OpenAPI: `http://127.0.0.1:4000/openapi.json`; Swagger UI: `http://127.0.0.1:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events.
 
 ## Start for isolated development
 
@@ -29,9 +29,9 @@ cp .env.example .env
 npm start
 ```
 
-Health: `curl http://localhost:4000/health`.
+Health: `curl http://127.0.0.1:4000/health`.
 
-**Local-only boundary:** this Express service refuses startup when `NODE_ENV=production`. Demo mutation tools are disabled by default, their route is registered only when `ENABLE_DEMO_TOOLS=true`, and production configuration refuses that flag. The current config still has a predictable fallback `JWT_SECRET` until the separate fail-closed secret change is merged; do not expose this demo server to the public internet.
+**Local-only boundary:** this Express service refuses startup when `NODE_ENV=production` and the entry point always binds to `127.0.0.1`. Do not publish or proxy that listener. Tampering tools are off by default, require `NODE_ENV=development` and `ENABLE_DEMO_TOOLS=true`, and are omitted from OpenAPI when disabled. The current config still has a predictable fallback `JWT_SECRET` until the separate fail-closed secret change is merged.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
 
@@ -57,21 +57,21 @@ Read [Scalability and Caching](../Docs/13_Scalability_and_Caching.md) for propos
 
 **New production responsibility:** Whispr owns all authenticated API/controller logic. The current Express server serves `/demo`; do **not** copy its predictable JWT-secret fallback or demo tampering/admin routes into production.
 
-Target modules in `server/src/modules/`: `auth` (self-hosted OIDC verification and stable account mapping), `devices` (enrollment/revocation), `keys` (signed public bundles/prekeys), `mailbox` (pending encrypted envelope API, idempotent ACK), `realtime` (Socket.IO hints), `media` (authorized encrypted file capabilities), `recovery` (opaque E2EE backups). `workers` handle transactional notification outbox, mailbox expiry and media cleanup.
+Target modules in `server/src/modules/`: `auth` (direct Google OIDC verification and stable account mapping), `devices` (enrollment/revocation), `keys` (signed public bundles/prekeys), `mailbox` (pending encrypted envelope API, idempotent ACK), `realtime` (Socket.IO hints), `media` (authorized encrypted file capabilities), `recovery` (opaque E2EE backups). `workers` handle transactional notification outbox, mailbox expiry and media cleanup.
 
-Target infrastructure: **private cloud-managed or self-operated PostgreSQL** with `accounts`, verified `account_identities(issuer,subject)`, device/key tables, `delivery_keys` ledger, `pending_envelopes` ciphertext and `mailbox_events` outbox; self-hosted reviewed OIDC provider (Keycloak candidate), private cloud object storage or an S3-compatible alternative, with optional managed Redis. No target Supabase runtime and no direct browser DB access.
+Target infrastructure: **private cloud-managed or self-operated PostgreSQL** with `accounts`, verified `account_identities(issuer,subject)`, device/key tables, `delivery_keys` ledger, `pending_envelopes` ciphertext and `mailbox_events` outbox; backend-owned Google OIDC integration, private cloud object storage or an S3-compatible alternative, with optional managed Redis. No target Supabase runtime and no direct browser DB access.
 
 Use Docker Compose for isolated dev, TLS/secret isolation and restore drills for production. These modules/paths are **planned**, not in the current codebase. See [Self-Hosted Backend and Supabase Exit](../Docs/15_Self_Hosted_Backend_and_Supabase_Exit.md).
 
 ## Cloud runtime option (TARGET / NOT DEPLOYED)
 
-Whispr-controlled Node.js controllers, Socket.IO gateways and workers can run on a cloud container platform (AWS ECS/Fargate is one example). A reviewed OIDC provider can run in its own protected cloud deployment. Private **cloud-managed PostgreSQL**, private ciphertext object storage (e.g. S3) and optional managed Redis are acceptable; Whispr still owns authentication policy, schema, device authorization and delivery protocol, and Supabase is not part of the future runtime.
+Whispr-controlled Node.js controllers, Socket.IO gateways and workers can run on a cloud container platform (AWS ECS/Fargate is one example). Google OIDC credentials and the Whispr session implementation belong only in the protected backend environment. Private **cloud-managed PostgreSQL**, private ciphertext object storage (e.g. S3) and optional managed Redis are acceptable; Whispr still owns authentication policy, schema, device authorization and delivery protocol, and Supabase is not part of the future runtime.
 
 Use container/IaC reviews, private networking and IAM roles, TLS, secret management, database backup/restore drills, media capability tests, gateway reconnect catch-up and cost alerts. See [Cloud Hosting and Deployment](../Docs/16_Cloud_Hosting_and_Deployment.md).
 
 ## Render and optional Cloudflare R2 deployment (TARGET)
 
-Run hardened Whispr Node.js API + Socket.IO from `server/` as a Render **always-on web service**, listening on `0.0.0.0` and `PORT`. Keep the separately deployed reviewed OIDC service and paid **Render PostgreSQL** private where appropriate. The current `/demo` service is **not** the production backend and refuses to start in production. Deploy only the Next.js `client/` for the current product and configure the Supabase project/migrations separately. Implement mailbox/ACK transactional workers and test recovery after Render restarts. Separate workers and add **Render Key Value** only after measured need.
+The future hardened API and Socket.IO gateway will use a portable always-on container with standard private PostgreSQL. Render is one reference host; clients authenticate through direct Google OIDC, not a required separately hosted identity broker. The current `/demo` service is **not** the production backend and refuses to start in production. Deploy only the Next.js `client/` for the current product and configure the Supabase project/migrations separately. Implement mailbox/ACK transactional workers and test recovery after Render restarts. Separate workers and add **Render Key Value** only after measured need.
 
 **Text-only Whispr does not require object storage**. When media ships, configure the Render Media Controller with **server-only Cloudflare R2 credentials**, a private bucket, per-device authorization, size/expiry limits, short-lived R2 S3 presigned URLs and orphan cleanup. Keep the API functional when media is feature-disabled. Never save shared attachments to the Render filesystem or require AWS S3.
 

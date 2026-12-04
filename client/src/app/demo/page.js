@@ -32,7 +32,7 @@ import {
 import { clearStoredJson, readStoredJson, writeStoredJson } from "@/lib/storage";
 
 const DEMO_ENABLED =
-  process.env.NODE_ENV !== "production" &&
+  process.env.NODE_ENV === "development" &&
   process.env.NEXT_PUBLIC_ENABLE_DEMO_SURFACE === "true";
 
 const DEMO_KEYS = {

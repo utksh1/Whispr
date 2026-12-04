@@ -25,7 +25,7 @@ describe("api client", () => {
     const result = await getCurrentUser("jwt-token");
 
     expect(result.user.username).toBe("alice");
-    expect(fetch).toHaveBeenCalledWith("http://localhost:4000/auth/me", {
+    expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:4000/auth/me", {
       headers: {
         "Content-Type": "application/json",
         Authorization: "Bearer jwt-token",
@@ -47,7 +47,7 @@ describe("api client", () => {
     const { createSocketClient } = await import("../src/lib/api");
     createSocketClient("abc");
 
-    expect(ioMock).toHaveBeenCalledWith("http://localhost:4000", {
+    expect(ioMock).toHaveBeenCalledWith("http://127.0.0.1:4000", {
       transports: ["websocket"],
       auth: { token: "abc" },
     });

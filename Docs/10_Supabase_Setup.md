@@ -19,10 +19,10 @@ See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabas
 Copy `client/.env.example` to `client/.env.local` and replace the Supabase placeholders. These values configure the **interim Supabase-backed `/app` implementation** and will be replaced only after the self-hosted migration is complete:
 
 ```dotenv
-NEXT_PUBLIC_SUPABASE_URL=https://YOUR_EXISTING_PROJECT.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=existing_publishable_key
-NEXT_PUBLIC_SUPABASE_PROJECT_REF=existing_project_ref
-NEXT_PUBLIC_API_URL=http://localhost:4000
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
+NEXT_PUBLIC_SUPABASE_PROJECT_REF=your_project_ref
+NEXT_PUBLIC_API_URL=http://127.0.0.1:4000
 NEXT_PUBLIC_ENABLE_DEMO_SURFACE=false
 ```
 

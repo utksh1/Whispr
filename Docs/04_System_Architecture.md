@@ -67,19 +67,19 @@ flowchart TB
   MED -->|"Authorize object capabilities"| OBJ
 ```
 
-The diagram depicts **logical modules**, not independent microservices. Supabase is **not** part of the target runtime. Authentication uses a reviewed, self-hosted OIDC provider (Keycloak is an evaluated option), while Whispr controllers validate sessions and authorize device operations. PostgreSQL and object storage may be **cloud-managed** while their data contracts and access policies remain Whispr-owned. Reuse the current Express/Socket.IO code only after its auth/security issues are fixed.
+The diagram depicts **logical modules**, not independent microservices. Supabase is **not** part of the target runtime. The portable replacement targets direct Google OIDC; Whispr controllers validate Google sign-in, issue sessions and authorize device operations. PostgreSQL and object storage may be **cloud-managed** while their data contracts and access policies remain Whispr-owned. Reuse the current Express/Socket.IO code only after its auth/security issues are fixed.
 
 **No direct browser-to-PostgreSQL access in the target.** The app calls a versioned Whispr HTTP API and authenticated realtime gateway. Redis is non-authoritative; loss of wake-up notifications is repaired by mailbox fetch on reconnect. See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md) for controller ownership and safe cutover.
 
 ## Cloud deployment option (TARGET)
 
-The Whispr controller architecture can run on **cloud-hosted containers**, with privately networked **managed PostgreSQL**, private cloud object storage, cloud secrets/monitoring and optional managed Redis. A reviewed OIDC provider can also be deployed in isolated cloud containers. Application control, schema ownership, per-device authorization, ciphertext-only object rules and client E2EE do **not** depend on manually operating every database host or storage server.
+The Whispr controller architecture can run on **cloud-hosted containers**, with privately networked **managed PostgreSQL**, private cloud object storage, cloud secrets/monitoring and optional managed Redis. Google OIDC secrets stay in the protected Whispr backend. Application control, schema ownership, per-device authorization, ciphertext-only object rules and client E2EE do **not** depend on manually operating every database host or storage server.
 
 Start with one region and a modular monolith; use a stable HTTPS/WebSocket ingress. AWS ECS/Fargate, RDS and S3 form one illustrative profile, not an exclusive stack. Cloud hosting does not change the pending-only server mailbox or safe Supabase exit process. See [Cloud Hosting and Deployment](./16_Cloud_Hosting_and_Deployment.md).
 
 ## Preferred deployable topology — Vercel, Render, optional R2 (TARGET)
 
-**Vercel** hosts the existing Next.js `client/` and static assets; end-to-end encryption and persistent history execute in each client device. **Render** hosts Whispr's authenticated Node.js controllers, Socket.IO gateway and background workers, alongside a separately secured reviewed OIDC provider and **paid Render PostgreSQL**. Render Key Value is optional for ephemeral presence and multi-instance routing.
+**Vercel** hosts the existing Next.js `client/` and static assets; end-to-end encryption and persistent history execute in each client device. Run Whispr’s authenticated Node.js controllers, Socket.IO gateway and workers in a portable container with standard private PostgreSQL. Render and its managed PostgreSQL are optional examples. Render Key Value is optional for ephemeral presence and multi-instance routing.
 
 For **text-only messaging**, no cloud media object store is necessary. The **media feature later opts in to private Cloudflare R2**, using server-issued short-lived scoped S3-compatible transfer URLs and direct **client-encrypted** PUT/GET. AWS S3 is an alternative, not a required part of the platform. Render filesystem must not be the authoritative shared attachment store. Realtime wake-up hints do not replace durable pending mailboxes.
 
@@ -90,7 +90,7 @@ This is a **hosting choice, not a change in the crypto or data-trust model**. De
 | Component | Must do | Must not do |
 | --- | --- | --- |
 | Web client | Encrypt/decrypt, maintain encrypted history, durable outbox, verify peer identity, apply message state | Upload plaintext, export plaintext private keys into ordinary local storage |
-| Self-hosted OIDC + Whispr Auth/Device Controllers | Authenticate accounts, map trusted OIDC identities to local account UUIDs, register/revoke devices | Roll custom password/OAuth cryptography or equate account login with E2EE identity verification |
+| Google OIDC + Whispr Auth/Device Controllers | Authenticate accounts, map trusted OIDC identities to local account UUIDs, register/revoke devices | Roll custom password/OAuth cryptography or equate account login with E2EE identity verification |
 | Delivery mailbox | Persist only pending per-device encrypted envelopes, deduplicate, expire, authenticate fetch/ACK | Preserve a permanent server-side conversation transcript |
 | Media service | Accept encrypted chunks, enforce quota, return scoped object capabilities, expire blobs | Obtain plaintext files or file encryption keys |
 | Realtime gateway | Send wake-up hints and trigger mailbox fetch | Be the sole delivery mechanism or be treated as a durable queue |
