@@ -66,19 +66,64 @@ create index if not exists messages_sender_created_idx
 create index if not exists messages_receiver_created_idx
   on public.messages (receiver_id, created_at);
 
--- The canonical participant columns now govern message reads and deletes.
+-- Deleting a chat hides its currently visible messages for the caller only.
+-- The recipient's ciphertext and messages sent after this operation are untouched.
+create table if not exists public.message_history_hides (
+  account_id uuid not null references public.profiles(id) on delete cascade,
+  message_id uuid not null references public.messages(id) on delete cascade,
+  hidden_at timestamptz not null default now(),
+  primary key (account_id, message_id)
+);
+create index if not exists message_history_hides_message_idx
+  on public.message_history_hides (message_id);
+alter table public.message_history_hides enable row level security;
+revoke all on public.message_history_hides from public, anon, authenticated;
+grant select on public.message_history_hides to authenticated;
+create policy "Accounts can view only their own message hides"
+  on public.message_history_hides for select to authenticated
+  using (account_id = (select auth.uid()));
+
 drop policy if exists "Users can view messages in their conversations" on public.messages;
 drop policy if exists "messages_select_participants" on public.messages;
+drop policy if exists "Authenticated participants can read canonical messages" on public.messages;
 create policy "Authenticated participants can view messages"
   on public.messages
   for select
   to authenticated
-  using (sender_id = (select auth.uid()) or receiver_id = (select auth.uid()));
+  using (
+    (sender_id = (select auth.uid()) or receiver_id = (select auth.uid()))
+    and not exists (
+      select 1 from public.message_history_hides as hidden
+      where hidden.message_id = messages.id and hidden.account_id = (select auth.uid())
+    )
+  );
 
 drop policy if exists "messages_delete_sender" on public.messages;
 drop policy if exists "messages_delete_participants" on public.messages;
-create policy "Authenticated participants can delete messages"
-  on public.messages
-  for delete
-  to authenticated
-  using (sender_id = (select auth.uid()) or receiver_id = (select auth.uid()));
+drop policy if exists "Authenticated participants can delete messages" on public.messages;
+revoke delete on public.messages from public, anon, authenticated;
+
+create function public.hide_conversation_messages(peer_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller_id uuid := auth.uid();
+  hidden_count integer;
+begin
+  if caller_id is null or peer_id is null or peer_id = caller_id then
+    raise exception 'invalid_conversation';
+  end if;
+  insert into public.message_history_hides (account_id, message_id)
+  select caller_id, message.id from public.messages as message
+  where (message.sender_id = caller_id and message.receiver_id = peer_id)
+     or (message.sender_id = peer_id and message.receiver_id = caller_id)
+  on conflict (account_id, message_id) do nothing;
+  get diagnostics hidden_count = row_count;
+  return hidden_count;
+end;
+$$;
+revoke all on function public.hide_conversation_messages(uuid) from public, anon, authenticated;
+grant execute on function public.hide_conversation_messages(uuid) to authenticated;

@@ -32,17 +32,10 @@ select ok(
       and policyname = 'Authenticated participants can view messages'
       and qual ilike '%sender_id%'
       and qual ilike '%receiver_id%'
+      and qual ilike '%message_history_hides%'
   )
-  and exists (
-    select 1
-    from pg_policies
-    where schemaname = 'public'
-      and tablename = 'messages'
-      and policyname = 'Authenticated participants can delete messages'
-      and qual ilike '%sender_id%'
-      and qual ilike '%receiver_id%'
-  ),
-  'message SELECT and DELETE policies use canonical sender and recipient columns'
+  and not has_table_privilege('authenticated', 'public.messages', 'DELETE'),
+  'participants read visible messages and do not get a hard-delete grant'
 );
 
 select ok(

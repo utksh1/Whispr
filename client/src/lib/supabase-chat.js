@@ -594,11 +594,10 @@ export async function listConversationMessages(selfUserId, peerUserId) {
   return (data || []).map(mapMessageRow);
 }
 
-export async function deleteConversationMessages(selfUserId, peerUserId) {
-  const { error } = await supabase
-    .from("messages")
-    .delete()
-    .eq("conversation_key", conversationKeyFor(selfUserId, peerUserId));
+export async function deleteConversationMessages(_selfUserId, peerUserId) {
+  const { error } = await supabase.rpc("hide_conversation_messages", {
+    peer_id: peerUserId,
+  });
 
   if (error) {
     throw error;
