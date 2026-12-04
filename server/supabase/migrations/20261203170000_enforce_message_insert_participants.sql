@@ -47,6 +47,8 @@ begin
     || '_'
     || greatest(new.sender_id::text, new.receiver_id::text);
   new.participant_ids := array[new.sender_id, new.receiver_id];
+  -- Canonical sends are never attached to a legacy conversations row.
+  new.conversation_id_old := null;
 
   return new;
 end;
@@ -85,4 +87,18 @@ create policy "Authenticated participants can insert messages"
       where receiver.id = messages.receiver_id
         and receiver.username = messages.receiver_username
     )
+  );
+
+-- Keep the April SELECT policy for pre-existing, legacy conversation rows.
+-- Canonical sends have no legacy conversation FK, so the sender needs this
+-- policy for INSERT ... RETURNING, and both participants need it for reads.
+drop policy if exists "Authenticated participants can read canonical messages" on public.messages;
+create policy "Authenticated participants can read canonical messages"
+  on public.messages
+  for select
+  to authenticated
+  using (
+    conversation_id_old is null
+    and receiver_id is not null
+    and ((select auth.uid()) = sender_id or (select auth.uid()) = receiver_id)
   );

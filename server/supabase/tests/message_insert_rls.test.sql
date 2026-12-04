@@ -1,6 +1,6 @@
 begin;
 
-select plan(3);
+select plan(4);
 
 insert into auth.users (
   id,
@@ -66,32 +66,38 @@ select throws_ok(
 );
 
 select lives_ok(
-  $$
-    insert into public.messages (
-      sender_id,
-      receiver_id,
-      conversation_key,
-      participant_ids,
-      sender_username,
-      receiver_username,
-      ciphertext,
-      nonce,
-      salt,
-      version
-    ) values (
-      '10000000-0000-4000-8000-000000000001',
-      '10000000-0000-4000-8000-000000000002',
-      'attacker-controlled-key',
-      array[
-        '10000000-0000-4000-8000-000000000001'::uuid,
-        '10000000-0000-4000-8000-000000000003'::uuid
-      ],
-      'forged-sender',
-      'forged-receiver',
-      'cipher', 'nonce', 'salt', 'v1'
-    )
-  $$,
-  'allow an authenticated participant to send a message'
+  $test$
+    do $send$
+    declare
+      saved public.messages%rowtype;
+    begin
+      insert into public.messages (
+        sender_id, receiver_id, ciphertext, nonce, salt, version
+      ) values (
+        '10000000-0000-4000-8000-000000000001',
+        '10000000-0000-4000-8000-000000000002',
+        'cipher', 'nonce', 'salt', 'v1'
+      ) returning * into strict saved;
+
+      if saved.id is null or saved.conversation_id_old is not null then
+        raise exception 'expected a saved canonical message';
+      end if;
+    end
+    $send$;
+  $test$,
+  'authenticated sender can insert and return the saved row'
+);
+
+select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
+select is(
+  (
+    select count(*) from public.messages
+    where conversation_key =
+      '10000000-0000-4000-8000-000000000001_10000000-0000-4000-8000-000000000002'
+      and ciphertext = 'cipher'
+  ),
+  1::bigint,
+  'authenticated recipient can read the canonical message'
 );
 
 reset role;
