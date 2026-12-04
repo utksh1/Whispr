@@ -35,14 +35,14 @@ The package is licensed AGPL-3.0-only. Whispr must review license compatibility 
 ## Alternatives to evaluate
 
 1. Adopt a supported browser/WASM implementation of a reviewed asynchronous ratcheting protocol. Require an actively maintained upstream, explicit browser support, independent security review, published test vectors, multi-device semantics, and a license compatible with Whispr. Do not select a library solely because its API resembles libsignal.
-2. Move the product to a native desktop/mobile client using the supported Node/native or platform-specific protocol bindings. This is a product/platform change and cannot be treated as a drop-in dependency for the current browser client.
+2. Move the product to a native desktop/mobile client using platform-compatible bindings only after verifying the project's third-party support, version policy, maintenance ownership, distribution and licensing. Upstream libsignal platform compatibility does not imply a support commitment to Whispr. This is a product/platform change and cannot be treated as a drop-in dependency for the current browser client.
 3. Use a reviewed MLS implementation if group messaging becomes a requirement. MLS is not automatically a drop-in replacement for the current one-to-one message model; confirm browser support, interoperability, device semantics, and operational complexity before selecting it.
 
 No custom Double Ratchet or home-grown prekey protocol should be implemented as a shortcut.
 
 ## Recommended direction
 
-Keep the current browser-first product, but make protocol selection a release gate rather than selecting an unsupported package. First run a time-boxed library evaluation for a maintained browser-compatible implementation with independent review evidence and test vectors. If no candidate meets the requirements, explicitly decide whether to fund a supported WASM/native client architecture rather than shipping a custom ratchet.
+Keep the current browser-first product, but make protocol selection a release gate rather than selecting an unsupported package. First run a time-boxed library evaluation for a maintained browser-compatible implementation with independent review evidence and test vectors. If no candidate meets the requirements, leave #5 open and explicitly decide whether to fund a maintained WASM/native client architecture rather than shipping a custom ratchet.
 
 Do not claim forward secrecy until the selected implementation has passed protocol test vectors, adversarial session tests, and independent cryptographic review.
 
