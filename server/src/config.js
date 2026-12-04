@@ -33,6 +33,14 @@ function normalizeString(value, fallbackValue = "") {
 }
 
 function loadConfig() {
+  const jwtSecret = normalizeString(process.env.JWT_SECRET);
+
+  if (Buffer.byteLength(jwtSecret, "utf8") < 32 ||
+      new Set(jwtSecret).size < 12 ||
+      /^(?:whispr-dev-secret-change-me|change-me-for-production|replace-with-)/i.test(jwtSecret)) {
+    throw new Error("JWT_SECRET must be explicitly configured with a secure value");
+  }
+
   const port = parsePositiveInteger(process.env.PORT, 4000);
   const allowedOrigins = parseAllowedOrigins(process.env.CLIENT_ORIGIN);
   const nodeEnv = normalizeString(process.env.NODE_ENV, "development").toLowerCase();
@@ -52,7 +60,7 @@ function loadConfig() {
 
   return {
     port,
-    jwtSecret: normalizeString(process.env.JWT_SECRET, "whispr-dev-secret-change-me"),
+    jwtSecret,
     tokenTtlSeconds: parsePositiveInteger(process.env.TOKEN_TTL_SECONDS, 60 * 60 * 24 * 7),
     allowedOrigins,
     nodeEnv,
