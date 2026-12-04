@@ -8,7 +8,7 @@ These are the **existing project's canonical design docs**, updated in place to 
 - **Target / proposed:** design decision or planned work; **not implemented**.
 - **Release gate:** validation required before declaring that capability production-ready.
 
-At present, `/app` is the single production path using Supabase Auth, PostgreSQL/PostgREST with RLS, sensitive database RPCs and Supabase Realtime; `/demo` is a separate local-only Express/Socket.IO harness that is disabled in production. The future self-hosted OIDC/API/mailbox architecture remains a target, not deployed behavior. The product target is encrypted local conversation history, temporary per-device pending delivery, reviewed session cryptography, authenticated identity verification and client-encrypted attachments.
+At present, `/app` is the single production path using Supabase Auth, PostgreSQL/PostgREST with RLS and Supabase Realtime; `/demo` is a separate local-only Express/Socket.IO harness that is disabled in production. The future self-hosted OIDC/API/mailbox architecture remains a target, not deployed behavior. The product target is encrypted local conversation history, temporary per-device pending delivery, reviewed session cryptography, authenticated identity verification and client-encrypted attachments.
 
 ## Document index
 
@@ -44,7 +44,7 @@ At present, `/app` is the single production path using Supabase Auth, PostgreSQL
 
 ## Current production boundary (INTERIM DECISION)
 
-The current production path is `/app` with Supabase Auth, PostgreSQL/PostgREST RLS, database RPCs for sensitive atomic changes, and Supabase Realtime. The Express/Socket.IO service is local-only; the `/demo` page is opt-in for development and disabled in production, and the Express service refuses production startup.
+The current production path is `/app` with Supabase Auth, PostgreSQL/PostgREST RLS and Supabase Realtime. Atomic multi-row RPC wiring and database policy changes remain release gates, not shipped behavior. The Express/Socket.IO service is local-only; the `/demo` page is opt-in for development and disabled in production, and the Express service refuses production startup.
 
 [**18 — Production Backend Boundary**](./18_Production_Backend_Boundary.md) records the current decision and release gates. The future self-hosted backend remains a separate migration and is not implemented by changing a URL or running both systems as production authorities.
 

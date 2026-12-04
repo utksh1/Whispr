@@ -5,7 +5,7 @@
 
 ## Decision
 
-Whispr has one production messaging path today: the Next.js **`/app`** backed by **Supabase Auth, PostgreSQL/PostgREST with Row Level Security, database RPCs for sensitive atomic operations, and Supabase Realtime**.
+Whispr has one production messaging path today: the Next.js **`/app`** backed by **Supabase Auth, PostgreSQL/PostgREST with Row Level Security, and Supabase Realtime**.
 
 The Express/Socket.IO service under `server/` is a **local-only demo/test harness**. It is not a second production API, identity provider, or source of truth. The `/demo` UI is disabled by default, requires an explicit development-only flag, and is always disabled in production. The Express service refuses to start when `NODE_ENV=production`.
 
@@ -16,7 +16,7 @@ This is an interim decision. It does **not** claim that the future self-hosted W
 1. Supabase Auth issues and refreshes the user's session.
 2. The browser uses the Supabase publishable key and the user's session. No service-role key or database credential is shipped to the browser.
 3. PostgreSQL RLS is the authorization boundary for profile, key, backup, and message rows. Client-side filtering is only presentation logic and is never treated as authorization.
-4. Sensitive multi-row state changes, such as public-key rotation, belong in a narrowly scoped database RPC that derives the caller from `auth.uid()` and commits atomically.
+4. **Pending release gate, not current behavior:** sensitive multi-row state changes such as public-key rotation must move to a narrowly scoped database RPC that derives the caller from `auth.uid()` and commits atomically. The RPC and client wiring are tracked separately.
 5. Supabase Realtime is a notification channel. The database remains authoritative; clients reload authorized message rows after an event or reconnect.
 6. Message encryption/decryption remains in the browser. The server stores encrypted message payloads and metadata, not plaintext.
 
@@ -24,10 +24,10 @@ The RLS migrations and database RPCs must be applied to the Supabase project bef
 
 ## Local demo isolation
 
-- `NEXT_PUBLIC_ENABLE_DEMO_SURFACE` defaults to false. It is honored only outside production.
+- `NEXT_PUBLIC_ENABLE_DEMO_SURFACE` defaults to false. It is honored only when `NODE_ENV=development`.
 - The demo page calls the separate Express API and uses its own demo accounts and sessions. Those accounts are not production Supabase identities.
 - `ENABLE_DEMO_TOOLS` defaults to false. The ciphertext-tampering endpoint is registered only when explicitly enabled for a local demonstration.
-- The Express server refuses all production startup. Do not deploy it as the `/app` backend or point production browser traffic at it.
+- The Express entry point always binds to `127.0.0.1` and refuses all production startup. Do not deploy it as the `/app` backend or point production browser traffic at it.
 - Demo JWTs, demo filesystem storage, demo key records, and demo ciphertext history must never be imported into the production Supabase account/message store.
 - The privileged Next.js `/api/admin` demo endpoint is denied in production regardless of `ENABLE_DEMO_ADMIN`; if enabled in development, keep it on localhost and use disposable data only.
 - Keep the demo test fixtures and credentials separate from production user data. Never enable demo tools against a production database.
@@ -39,7 +39,7 @@ The RLS migrations and database RPCs must be applied to the Supabase project bef
 | Next.js `client/` | Hosts the product `/app` | Hosts the optional `/demo` UI |
 | Supabase Auth | Production authentication and sessions | Not used by Express demo accounts |
 | Supabase PostgreSQL + RLS | Production profile/key/message authorization and persistence | Not used by Express demo accounts |
-| Supabase RPC | Atomic sensitive database operations | Not used by Express demo accounts |
+| Supabase RPC | Pending atomic key-rotation release gate; not asserted deployed | Not used by Express demo accounts |
 | Supabase Realtime | Production message change notifications | Not used by Express demo sockets |
 | Express/Socket.IO `server/` | **Not deployed** | Local demo/test harness only |
 
@@ -47,9 +47,9 @@ Production deployment should build `client/`, configure the required Supabase pr
 
 ## Migration to the future self-hosted backend
 
-A future move away from Supabase is a separate architecture migration, not a toggle. It must not be attempted by simply changing `NEXT_PUBLIC_API_URL`. Before cutover, implement and test:
+The [approved portable-backend roadmap](https://github.com/utksh1/Whispr/issues/34) removes Supabase. This document covers only the temporary pre-cutover boundary. A move away from Supabase is a separate architecture migration, not a toggle. It must not be attempted by simply changing `NEXT_PUBLIC_API_URL`. Before cutover, implement and test:
 
-- A reviewed OIDC provider and Whispr server-side token validation/account mapping.
+- Direct Google OIDC with Whispr server-side token validation, stable account mapping, and revocable sessions.
 - Device enrollment, identity verification, revocation, and recovery migration.
 - A single authenticated Whispr API with server-side authorization and transactional database operations.
 - Durable encrypted mailbox/outbox/ACK semantics and reconnect catch-up.
@@ -64,7 +64,7 @@ Until these gates pass, Supabase remains the only production auth/data path. Do 
 - Apply all current Supabase migrations to a clean local database and an upgraded fixture database.
 - Run pgTAP tests for profile email privacy, message participant RLS, message schema alignment, and atomic key rotation.
 - Run client tests and production build with `NEXT_PUBLIC_ENABLE_DEMO_SURFACE=false`.
-- Verify `/demo` is disabled in a production build.
+- Verify `/demo` is disabled in a production build even if the demo flag is mistakenly set to true.
 - Verify the Express server exits at startup under `NODE_ENV=production`.
 - Verify no production browser request targets the Express demo API.
 - Review every RLS policy and grant on the deployed Supabase project; local migration files alone do not prove hosted project state.

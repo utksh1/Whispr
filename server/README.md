@@ -1,6 +1,6 @@
 # Whispr Server
 
-Express/Socket.IO service used only by the **local `/demo` test harness**. The production `/app` path uses Supabase Auth, PostgreSQL/PostgREST with RLS, database RPCs for sensitive atomic operations, and Supabase Realtime. This server is not the production messaging backend.
+Express/Socket.IO service used only by the **local `/demo` test harness**. The production `/app` path uses Supabase Auth, PostgreSQL/PostgREST with RLS, and Supabase Realtime. Atomic key-rotation RPC wiring and database policy changes are pending release gates. This server is not the production messaging backend.
 
 ## Implemented demo stack
 
@@ -18,7 +18,7 @@ Node.js, Express, Socket.IO, Zod, Helmet, CORS, dotenv and repository adapters f
 | GET/POST | `/conversations/:peerUsername/messages` | Server-retained demo ciphertext history |
 | POST | `/messages/:messageId/tamper` | **Demo-only** when enabled |
 
-OpenAPI: `http://localhost:4000/openapi.json`; Swagger UI: `http://localhost:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events.
+OpenAPI: `http://127.0.0.1:4000/openapi.json`; Swagger UI: `http://127.0.0.1:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events.
 
 ## Start for isolated development
 
@@ -29,9 +29,9 @@ cp .env.example .env
 npm start
 ```
 
-Health: `curl http://localhost:4000/health`.
+Health: `curl http://127.0.0.1:4000/health`.
 
-**Local-only boundary:** this Express service refuses startup when `NODE_ENV=production`. Demo mutation tools are disabled by default, their route is registered only when `ENABLE_DEMO_TOOLS=true`, and production configuration refuses that flag. The current config still has a predictable fallback `JWT_SECRET` until the separate fail-closed secret change is merged; do not expose this demo server to the public internet.
+**Local-only boundary:** this Express service refuses startup when `NODE_ENV=production` and the entry point always binds to `127.0.0.1`. Do not publish or proxy that listener. Tampering tools are off by default, require `NODE_ENV=development` and `ENABLE_DEMO_TOOLS=true`, and are omitted from OpenAPI when disabled. The current config still has a predictable fallback `JWT_SECRET` until the separate fail-closed secret change is merged.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
 

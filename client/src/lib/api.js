@@ -3,7 +3,7 @@ import { normalizeEnvironmentValue } from "./env";
 
 export const API_BASE_URL =
   normalizeEnvironmentValue(process.env.NEXT_PUBLIC_API_URL).replace(/\/$/, "") ||
-  "http://localhost:4000";
+  "http://127.0.0.1:4000";
 
 export const REALTIME_ENABLED =
   normalizeEnvironmentValue(process.env.NEXT_PUBLIC_DISABLE_REALTIME) !== "true";

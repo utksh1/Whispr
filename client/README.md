@@ -27,7 +27,7 @@ Create `client/.env.local` manually (**no tracked `client/.env.example`**):
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
 NEXT_PUBLIC_SUPABASE_PROJECT_REF=your_project_ref
-NEXT_PUBLIC_API_URL=http://localhost:4000
+NEXT_PUBLIC_API_URL=http://127.0.0.1:4000
 NEXT_PUBLIC_ENABLE_DEMO_SURFACE=false
 ```
 
@@ -41,7 +41,7 @@ Additional realtime/polling flags may be supported by the active source code; in
 - Encrypted media uploads use temporary scoped capabilities from the Media Controller for a private S3-compatible store, not plaintext bytes via the messaging API.
 - Existing users must recover their old password-derived keyring backups with the **old secret** and rekey them under an independent recovery secret before switching login providers. Account linking requires verified identity proof, not matching email.
 
-The current `NEXT_PUBLIC_SUPABASE_*` configuration below is the **canonical production `/app` path for this repository revision**. The separate Express/Socket.IO service is a local demo harness, not a production API. The future self-hosted OIDC/Whispr API target described below is not implemented yet. See [Self-Hosted Backend and Supabase Exit](../Docs/15_Self_Hosted_Backend_and_Supabase_Exit.md).
+The current `NEXT_PUBLIC_SUPABASE_*` configuration below is the **canonical production `/app` path for this repository revision**. The separate Express/Socket.IO service is a local demo harness, not a production API. Bind Next.js development to loopback and use disposable data if enabling its privileged demo admin endpoints. Atomic key-rotation RPC wiring remains a pending release gate. The future self-hosted OIDC/Whispr API target described below is not implemented yet. See [Self-Hosted Backend and Supabase Exit](../Docs/15_Self_Hosted_Backend_and_Supabase_Exit.md).
 
 ## Vercel deployment and encrypted media toggle (TARGET)
 

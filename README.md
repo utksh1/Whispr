@@ -6,7 +6,7 @@
 
 Whispr is an open-source messaging application being developed around a **local-first security model**: people control their conversation history on their own devices, while a backend temporarily delivers encrypted messages and manages the minimum operational data needed to keep messaging reliable.
 
-The repository currently contains a **Next.js browser application** whose single production path is `/app` with Supabase Auth, PostgreSQL RLS/RPC and Supabase Realtime, plus a separate **local-only Express/Socket.IO demo harness**. The future architecture replaces Supabase with **Whispr-owned backend controllers**, a reviewed authentication provider, a temporary device-addressed ciphertext mailbox, and protected local storage.
+The repository currently contains a **Next.js browser application** whose single production path is `/app` with Supabase Auth, PostgreSQL/PostgREST with RLS and Supabase Realtime, plus a separate **local-only Express/Socket.IO demo harness**. The future architecture replaces Supabase with **Whispr-owned backend controllers**, a reviewed authentication provider, a temporary device-addressed ciphertext mailbox, and protected local storage.
 
 > **Development status:** Whispr is under active development and is **not production-ready**. This README carefully separates **implemented behavior** from **planned design**. The planned cryptography, local-first persistence, self-hosted controllers, and cloud infrastructure must not be treated as shipped or independently audited.
 
@@ -63,7 +63,7 @@ The current repository has **one production messaging path** (`/app`) and one **
 
 | Area | Current implementation | Limitations / next work |
 | --- | --- | --- |
-| Production web route (`/app`) | Next.js/React, Supabase Auth, PostgreSQL/PostgREST RLS, sensitive RPCs, Supabase Realtime, browser Web Crypto | Current production path; schema/RLS migrations and security release gates must be applied and verified |
+| Production web route (`/app`) | Next.js/React, Supabase Auth, PostgreSQL/PostgREST RLS, Supabase Realtime, browser Web Crypto | Current production path; schema/RLS migrations, pending atomic RPC wiring, and security release gates must be verified |
 | Local-only demo route (`/demo`) | Opt-in Next.js UI backed by separate Express/Socket.IO API, demo JWTs and repository adapters | Disabled by default; not deployable as a production backend; server refuses `NODE_ENV=production` |
 | Cryptographic primitives | Browser P-256 ECDH, HKDF-SHA256 and AES-GCM | Not a reviewed asynchronous ratcheting protocol; peer identity verification and multi-device trust need redesign |
 | Private-key handling | Browser keyring material exported into ordinary `localStorage` | Move to a threat-reviewed protected local key/state design |
@@ -396,7 +396,7 @@ Create `client/.env.local` manually for the **current production `/app` path**:
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_EXISTING_PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
 NEXT_PUBLIC_SUPABASE_PROJECT_REF=your_project_ref
-NEXT_PUBLIC_API_URL=http://localhost:4000
+NEXT_PUBLIC_API_URL=http://127.0.0.1:4000
 NEXT_PUBLIC_ENABLE_DEMO_SURFACE=false
 ```
 
@@ -427,7 +427,7 @@ npm start
 Check the health endpoint:
 
 ```bash
-curl http://localhost:4000/health
+curl http://127.0.0.1:4000/health
 ```
 
 The Express service uses separate demo JWT and storage mechanisms. Start it only for local demonstrations; it refuses to start under `NODE_ENV=production` and is not part of the production `/app` deployment.
