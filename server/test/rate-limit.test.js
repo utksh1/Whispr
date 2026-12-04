@@ -212,7 +212,7 @@ test("unauthenticated auth attempts are isolated by source IP, not submitted use
     let nextCalled = false;
 
     loginLimit(
-      { ip, body: { username: "victim-account" } },
+      { socket: { remoteAddress: ip }, headers: {}, body: { username: "test-account" } },
       response,
       () => {
         nextCalled = true;

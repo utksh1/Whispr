@@ -1,10 +1,11 @@
 const { authenticateRequest } = require("./middleware/authenticate");
-const { createRateLimiter, getClientIp } = require("./middleware/rate-limit");
+const { createRateLimiter } = require("./middleware/rate-limit");
+const { resolveClientIp } = require("./middleware/client-ip");
 const { registerAuthMeRoute, registerAuthRoutes } = require("./routes/auth");
 const { registerUserRoutes } = require("./routes/users");
 const { registerMessageRoutes } = require("./routes/messages");
 
-function registerRoutes(app, { config, repositories, io }) {
+function registerRoutes(app, { config, repositories, io, trustProxy }) {
   /**
    * @openapi
    * /:
@@ -53,7 +54,7 @@ function registerRoutes(app, { config, repositories, io }) {
   const authLimit = createRateLimiter({
     limit: config.authRateLimit,
     windowMs: config.authRateWindowMs,
-    keyFn: (req) => getClientIp(req),
+    keyFn: (req) => resolveClientIp(req, trustProxy),
   });
   app.use("/auth/register", authLimit.middleware);
   app.use("/auth/login", authLimit.middleware);

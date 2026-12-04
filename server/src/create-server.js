@@ -4,6 +4,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const { Server } = require("socket.io");
 const { loadConfig } = require("./config");
+const { compileTrustedProxies } = require("./middleware/client-ip");
 const { createRepositories } = require("./repositories");
 const { registerRoutes } = require("./register-routes");
 const { registerSocket } = require("./socket");
@@ -25,8 +26,10 @@ function buildCorsOptions(config) {
 
 function createApp() {
   const config = loadConfig();
+  const trustProxy = compileTrustedProxies(config.trustedProxyCidrs);
   const repositories = createRepositories(config);
   const app = express();
+  app.set("trust proxy", trustProxy);
   const server = http.createServer(app);
   const corsOptions = buildCorsOptions(config);
   const io = new Server(server, {
@@ -46,8 +49,8 @@ function createApp() {
     next();
   });
 
-  registerSocket(io, { config, repositories });
-  registerRoutes(app, { config, repositories, io });
+  registerSocket(io, { config, repositories, trustProxy });
+  registerRoutes(app, { config, repositories, io, trustProxy });
   app.use(errorHandler);
 
   return {

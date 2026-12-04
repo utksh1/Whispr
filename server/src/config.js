@@ -54,6 +54,7 @@ function loadConfig() {
     storagePath: normalizeString(process.env.STORAGE_PATH, "data/db.json"),
     databaseUrl: normalizeString(process.env.DATABASE_URL),
     disableRealtime: parseBoolean(process.env.DISABLE_REALTIME),
+    trustedProxyCidrs: normalizeString(process.env.TRUSTED_PROXY_CIDRS),
     authRateLimit: parsePositiveInteger(process.env.AUTH_RATE_LIMIT, 10),
     authRateWindowMs: parsePositiveInteger(process.env.AUTH_RATE_WINDOW_MS, 15 * 60 * 1000),
     userSearchRateLimit: parsePositiveInteger(process.env.USER_SEARCH_RATE_LIMIT, 60),

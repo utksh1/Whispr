@@ -1,7 +1,8 @@
 const { authenticateSocket } = require("./middleware/authenticate");
 const { createRateLimiter } = require("./middleware/rate-limit");
+const { resolveClientIp } = require("./middleware/client-ip");
 
-function registerSocket(io, { config }) {
+function registerSocket(io, { config, trustProxy }) {
   if (config.disableRealtime) {
     return;
   }
@@ -9,11 +10,11 @@ function registerSocket(io, { config }) {
   const handshakeLimit = createRateLimiter({
     limit: config.socketHandshakeRateLimit,
     windowMs: config.socketHandshakeRateWindowMs,
-    keyFn: (socket) => socket.handshake.address || "unknown",
+    keyFn: (socket) => resolveClientIp(socket.request, trustProxy),
   });
 
   io.use((socket, next) => {
-    const result = handshakeLimit.consume(socket.handshake.address || "unknown");
+    const result = handshakeLimit.consume(resolveClientIp(socket.request, trustProxy));
 
     if (!result.allowed) {
       next(new Error("rate_limit_exceeded"));
