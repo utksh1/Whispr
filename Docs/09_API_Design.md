@@ -6,11 +6,11 @@
 
 ### Product application: `/app`
 
-The browser currently calls **Supabase Auth, Postgres and Realtime directly**. `client/src/lib/supabase-chat.js` reads/writes server-retained ciphertext in `messages`; it also accesses `profiles`, `user_keys` and `private_key_backups`. Client-side encryption is implemented in `client/src/lib/crypto.js`. Database-column expectations in this client are not fully reconciled with the committed migrations.
+The production browser currently calls **Supabase Auth, PostgREST/PostgreSQL and Realtime directly**. `client/src/lib/supabase-chat.js` reads/writes server-retained ciphertext in `messages`; it also accesses `profiles`, `user_keys` and `private_key_backups`. Client-side encryption is implemented in `client/src/lib/crypto.js`. PostgreSQL RLS is the authorization boundary; sensitive multi-row changes must move to narrow RPCs. The atomic key-rotation RPC is part of the pending migration work, not yet deployed. The tracked schema/RLS migrations have known drift and must be applied and verified before a fresh deployment.
 
 ### Demo application: `/demo`
 
-The separate Express/Socket.IO service implements these endpoints:
+The Express/Socket.IO service is a **local-only demo harness**, not a production API. The `/demo` page is disabled unless `NEXT_PUBLIC_ENABLE_DEMO_SURFACE=true` in development and is always disabled in production. The Express service refuses startup under `NODE_ENV=production`. When explicitly enabled locally, it implements these endpoints:
 
 | Method | Path | Current intent |
 | --- | --- | --- |
@@ -25,9 +25,9 @@ The separate Express/Socket.IO service implements these endpoints:
 | GET | `/conversations/:peerUsername/messages` | Retrieve retained encrypted history |
 | POST | `/messages/:messageId/tamper` | Demo-only ciphertext corruption |
 
-Demo Socket.IO currently uses a JWT at connection and `message:receive` / `message:tampered` events. Authentication, persistence and user IDs are **not interchangeable** with the `/app` Supabase path. Demo routes are not the target mailbox protocol.
+Demo Socket.IO uses a separate demo JWT at connection and `message:receive` / `message:tampered` events. Authentication, persistence and user IDs are **not interchangeable** with the `/app` Supabase path. `ENABLE_DEMO_TOOLS` defaults to false; the tamper route is registered only when explicitly enabled. The privileged Next.js `/api/admin` route is denied in production regardless of its demo flag. Demo routes are not the target mailbox protocol.
 
-**Security blockers:** demo JWT accepts a predictable fallback when unset; privileged Next.js demo admin APIs may be enabled without authorization; demo tamper feature must be isolated. Neither should be exposed in production.
+**Security/release gates:** the local demo JWT currently has a predictable fallback until the fail-closed secret change is merged; never expose the Express demo server publicly. Demo admin/tamper capabilities are local-only and production-disabled. The production Supabase RLS/RPC migrations still require clean-database, upgraded-database and hosted-project validation.
 
 ## Target replacement: self-hosted Whispr controllers (NOT IMPLEMENTED)
 
@@ -178,7 +178,7 @@ See [Optimized Database Design](./14_Optimized_Database_Design.md) for SQL examp
 
 ## Preferred Vercel + Render and optional R2 API deployment (TARGET)
 
-The Next.js frontend is **planned for Vercel**; Whispr's HTTP controllers and Socket.IO gateway run on an **always-on Render web service**. PostgreSQL is **paid Render PostgreSQL** for persistent pending ciphertext. A reviewed OIDC provider deployed separately on Render authenticates users. Browser code gets only public API/OIDC configuration; connection strings, private R2 credentials and OIDC server secrets stay on Render.
+The Next.js frontend is **planned for Vercel**; Whispr’s HTTP controllers and Socket.IO gateway target a portable always-on container. Use standard private PostgreSQL for pending ciphertext. The backend integrates directly with Google OIDC and owns its sessions. Render is one reference host, not a requirement. Browser code gets only public configuration; database, object-store and OAuth secrets stay in the backend environment.
 
 **Text-only APIs must not require object storage.** The proposed `/v1/media` endpoints remain feature-gated until encrypted attachments ship. When enabled, the Media Controller authorizes object/size/TTL and returns short-lived **private Cloudflare R2 S3 presigned PUT/GET** capabilities. The browser transfers **only locally encrypted bytes** directly to R2. R2 CORS must allow exact Vercel app origins, proper methods and signed headers. An R2 URL is a bearer capability and must not be publicly logged or converted to a public bucket URL. Direct R2 S3 presigned links cannot simply use arbitrary custom media hostnames. AWS S3 or another provider is an adapter alternative, not required.
 
@@ -188,7 +188,7 @@ See [Vercel + Render + Optional R2](./17_Render_Vercel_R2_Deployment.md).
 
 ## 8. Supabase exit and API ownership
 
-Replace Supabase Auth/PostgREST/Realtime/Storage with Whispr-owned APIs, a self-hosted standards-based OIDC provider, the Whispr Socket.IO gateway and private S3-compatible ciphertext storage. **Do not treat Supabase IDs, session tokens or legacy Google OAuth identity fields as interchangeable with Whispr account UUIDs.** Link verified old identities safely, and recover legacy password-derived key backups before old login credentials change. Client local history and the new server mailbox are two separately migrated concerns.
+Replace Supabase Auth/PostgREST/Realtime/Storage with Whispr-owned APIs, direct Google OIDC verified by the Whispr backend, the Whispr Socket.IO gateway and private S3-compatible ciphertext storage. **Do not treat Supabase IDs, session tokens or legacy Google OAuth identity fields as interchangeable with Whispr account UUIDs.** Link verified old identities safely, and recover legacy password-derived key backups before old login credentials change. Client local history and the new server mailbox are two separately migrated concerns.
 
 The current direct browser Supabase queries are **legacy read/migration-only** during staged cutover; no direct database calls belong in the target client. See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md).
 

@@ -6,7 +6,7 @@
 
 Whispr is an open-source messaging application being developed around a **local-first security model**: people control their conversation history on their own devices, while a backend temporarily delivers encrypted messages and manages the minimum operational data needed to keep messaging reliable.
 
-The repository currently contains a **Next.js browser application** whose single production path is `/app` with Supabase Auth, PostgreSQL/PostgREST with RLS and Supabase Realtime, plus a separate **local-only Express/Socket.IO demo harness**. The future architecture replaces Supabase with **Whispr-owned backend controllers**, a reviewed authentication provider, a temporary device-addressed ciphertext mailbox, and protected local storage.
+The repository currently contains a **Next.js browser application** whose single production path is `/app` with Supabase Auth, PostgreSQL/PostgREST with RLS and Supabase Realtime, plus a separate **local-only Express/Socket.IO demo harness**. The [approved replacement roadmap](https://github.com/utksh1/Whispr/issues/34) removes Supabase at runtime in favor of **Whispr-owned backend controllers**, direct Google OIDC, standard PostgreSQL, a temporary device-addressed ciphertext mailbox, and protected local storage. This replacement is not implemented.
 
 > **Development status:** Whispr is under active development and is **not production-ready**. This README carefully separates **implemented behavior** from **planned design**. The planned cryptography, local-first persistence, self-hosted controllers, and cloud infrastructure must not be treated as shipped or independently audited.
 
@@ -325,10 +325,10 @@ See [Vercel + Render + Optional R2](./Docs/17_Render_Vercel_R2_Deployment.md).
 | Component | Planned provider | Notes |
 | --- | --- | --- |
 | **Web frontend** | **Vercel** | Deploy `client/` from the existing monorepo; keep decryption and private history client-side |
-| **Backend API + Socket.IO** | **Render Web Service** | Run Whispr-controlled controllers on an always-on service, initially together |
-| **Authentication** | **Render-hosted reviewed OIDC provider** | Keycloak is an option; use separate protected credential storage |
-| **Database** | **Paid Render PostgreSQL** | Operational metadata and temporary encrypted envelopes, with tested backups |
-| **Delivery/retention workers** | **Render** | Reliable transactional-outbox publication, queue expiry and cleanup |
+| **Backend API + Socket.IO** | **Portable, always-on container** | Render is an example, not a requirement; use an HTTPS/WebSocket-capable host |
+| **Authentication** | **Direct Google OIDC** | Whispr backend validates Google sign-in and issues revocable sessions |
+| **Database** | **Standard PostgreSQL** | Self-managed or managed; private connectivity and tested backups |
+| **Delivery/retention workers** | **Same portable backend stack** | Reliable transactional-outbox publication, queue expiry and cleanup |
 | **Cache/presence** | **Optional Render Key Value** | Add when gateway replicas, rate limiting or measured caching need it |
 | **Encrypted media** | **Optional Cloudflare R2** | Enable only alongside the encrypted attachment feature |
 
@@ -390,10 +390,10 @@ cd client
 npm install
 ```
 
-Create `client/.env.local` manually for the **current production `/app` path**:
+Copy `client/.env.example` to `client/.env.local` and replace the Supabase placeholders for the **current production `/app` path**:
 
 ```dotenv
-NEXT_PUBLIC_SUPABASE_URL=https://YOUR_EXISTING_PROJECT.supabase.co
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
 NEXT_PUBLIC_SUPABASE_PROJECT_REF=your_project_ref
 NEXT_PUBLIC_API_URL=http://127.0.0.1:4000
@@ -430,7 +430,7 @@ Check the health endpoint:
 curl http://127.0.0.1:4000/health
 ```
 
-The Express service uses separate demo JWT and storage mechanisms. Start it only for local demonstrations; it refuses to start under `NODE_ENV=production` and is not part of the production `/app` deployment.
+The Express service uses separate demo JWT and storage mechanisms. It binds only to `127.0.0.1` and refuses `NODE_ENV=production`. For the local UI, set `NEXT_PUBLIC_ENABLE_DEMO_SURFACE=true` in `client/.env.local`, start Next.js with `npm run dev -- --hostname 127.0.0.1` from `client/`, and add `http://127.0.0.1:3000` to the demo server’s `CLIENT_ORIGIN`. Keep both listeners off the public network and `ENABLE_DEMO_TOOLS=false` unless the local exercise needs it; use only disposable data.
 
 ### 4. Development commands
 
@@ -485,7 +485,7 @@ Whispr is evolving **inside the current repository**. The sequence prioritizes a
 
 | Phase | Objective | Exit condition |
 | --- | --- | --- |
-| **1 — Secure the prototype** | Verify explicit JWT secret validation, isolate privileged routes, reconcile old schema, establish CI gates | No insecure defaults; known risks have verified tests |
+| **1 — Secure the prototype** | Verify fail-closed JWT configuration, isolate privileged routes, reconcile old schema, establish CI gates | No insecure defaults; known risks have verified tests |
 | **2 — Local-first foundation** | Protected local database, outbox/inbox, crash-safe cryptographic state, storage lifecycle | Data survives expected crashes and retries without state corruption |
 | **3 — Identity and protocol** | Select reviewed E2EE library, trusted key bundles, device enrollment/revocation, OIDC account mapping | Peer verification and cross-device auth-negative tests pass |
 | **4 — Durable messaging** | Render-backed pending mailbox, idempotency ledger, outbox worker, ACK, expiry, reconnect sync | No logical duplicate/lost pending messages in crash and retry tests |

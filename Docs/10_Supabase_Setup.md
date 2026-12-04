@@ -1,6 +1,6 @@
-# Whispr — Legacy Supabase Setup and Decommissioning
+# Whispr — Current Supabase Setup and Future Decommissioning
 
-> **LEGACY ONLY / MIGRATION REFERENCE.** The **existing `/app` currently depends on Supabase**, but the **target Whispr system is self-hosted and has no Supabase runtime dependency**. Keep these details solely to support current deployments, historical data export, recovery and rollback. Do not set up a new Supabase project for the future architecture. No live migration or deletion has been executed.
+> **CURRENT INTERIM PRODUCTION PATH / MIGRATION REFERENCE.** The existing `/app` uses Supabase Auth, PostgreSQL/PostgREST with RLS, RPCs and Realtime. The future self-hosted Whispr target removes that dependency, but it is not implemented. These instructions describe the current product path and preserve a safe migration/rollback reference. No live migration or deletion has been executed.
 
 ## What is being replaced
 
@@ -14,18 +14,19 @@
 
 See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md) and [Tech Stack](./07_Tech_Stack.md).
 
-## Legacy client configuration — for maintaining/migrating existing `/app` only
+## Current `/app` client configuration
 
-The current client expects `client/.env.local` containing public Supabase configuration. These variables are **legacy** and are not part of the target client:
+Copy `client/.env.example` to `client/.env.local` and replace the Supabase placeholders. These values configure the **interim Supabase-backed `/app` implementation** and will be replaced only after the self-hosted migration is complete:
 
 ```dotenv
-NEXT_PUBLIC_SUPABASE_URL=https://YOUR_EXISTING_PROJECT.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=existing_publishable_key
-NEXT_PUBLIC_SUPABASE_PROJECT_REF=existing_project_ref
-NEXT_PUBLIC_API_URL=http://localhost:4000
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
+NEXT_PUBLIC_SUPABASE_PROJECT_REF=your_project_ref
+NEXT_PUBLIC_API_URL=http://127.0.0.1:4000
+NEXT_PUBLIC_ENABLE_DEMO_SURFACE=false
 ```
 
-The current repo does not track `client/.env.example`. Only `NEXT_PUBLIC_*` values are publicly bundled. Never expose a service-role key or secret in the browser, source control, screenshots, demo tools, or migration logs.
+`NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_ENABLE_DEMO_SURFACE` are used only by the local `/demo` harness; leave the demo flag false for production. Only `NEXT_PUBLIC_*` values are publicly bundled. Never expose a service-role key or secret in the browser, source control, screenshots, demo tools, or migration logs.
 
 The old documentation's absolute machine-specific links to `/Users/Utkarsh/.../supabase/whispr_schema.sql` and `supabase/mcp_config.example.json` do **not** point to committed repository files. Use only reviewed tracked migrations as references.
 
@@ -35,7 +36,7 @@ The existing product may require historical Supabase redirect URLs for local `ht
 
 **Critical backup issue:** the current client derives its encrypted keyring backup key from the login password. New OIDC login credentials or OAuth identity linking do **not** automatically unlock old private keys. An explicit old-secret recovery and encrypted-backup rekey flow must be tested **before** legacy authentication is retired. Never silently replace a failed-to-decrypt backup.
 
-## Actual committed legacy SQL
+## Actual committed Supabase SQL migrations
 
 These are the tracked migration files (the target self-hosted schema will live separately under `server/migrations/`):
 
@@ -46,7 +47,7 @@ These are the tracked migration files (the target self-hosted schema will live s
 - [OAuth username collision handling](../server/supabase/migrations/20260418110000_fix_oauth_user_trigger_username_collisions.sql)
 - [Participant delete policy](../server/supabase/migrations/20260418113000_allow_participants_delete_conversations.sql)
 
-**Known blocker:** these files do **not** fully recreate all columns expected by `client/src/lib/supabase-chat.js`. Do not attempt a destructive or unreviewed production SQL patch. Export the authorized **actual running schema and RLS**, compare with tracked migrations, replay in a disposable isolated test database, and record user/message/backup object counts.
+**Known blocker:** these tracked migrations do **not** fully recreate all columns expected by `client/src/lib/supabase-chat.js`. Additional schema/RLS fixes are tracked separately and must be merged, applied and tested. Do not attempt a destructive or unreviewed production SQL patch. Export the authorized **actual running schema and RLS**, compare with tracked migrations, replay in a disposable isolated test database, and record user/message/backup object counts. Applying a migration to source control does not prove it has been applied to the hosted project.
 
 ## Self-hosted replacement configuration (TARGET, examples only)
 
@@ -81,11 +82,11 @@ Legacy Supabase credentials and storage are retained only for authorized history
 6. **Client migration:** read legacy ciphertext through authorized old access, decrypt on device, write encrypted local history; checkpoint safely. Switch **new** sends to the Whispr mailbox after user/device verification. Avoid uncontrolled dual writes.
 7. **Controlled retirement:** keep old environment read-only during a defined rollback period; audit recovery and missing-data cases; then revoke Supabase connections/keys and delete data only after authorized retention/export/recovery requirements are satisfied.
 
-Run nonparticipant/unauthorized device tests against the **new controller layer**. The old RLS policies are part of migration risk analysis, not a substitute for backend authorization. A privileged database client can bypass RLS; there is no direct database endpoint in the target client.
+Run nonparticipant/unauthorized device tests against the **new controller layer**. For the current `/app`, RLS and narrowly scoped database RPCs are the production authorization boundary and must be tested for every table/operation. For the future self-hosted client, server controllers will replace browser-direct PostgREST access; a privileged database client can bypass RLS and must remain server-only.
 
 ## Existing demo and privileged APIs
 
-The Express `/demo` JWT issuer remains distinct from current Supabase product Auth. Its predictable default JWT secret is a release blocker; don't reuse its login controller unchanged. The Next.js `/api/admin` privileged demo route lacks expected authentication/authorization. Remove or isolate these demo tools before public access.
+The Express `/demo` JWT issuer remains distinct from current Supabase product Auth and is local-only; its predictable fallback JWT secret remains a reason not to expose it publicly. The Express service refuses production startup. The privileged Next.js `/api/admin` demo route is denied in production regardless of its flag; if enabled locally, keep it on localhost with disposable data.
 
 ## References and next actions
 

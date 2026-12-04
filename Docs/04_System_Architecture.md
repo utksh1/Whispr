@@ -10,10 +10,16 @@ A strict online-only delivery mode can be evaluated later, but cannot replace of
 
 ## Current implementation (as-is)
 
-- `/app`: Next.js client using Supabase Auth, PostgreSQL, and Realtime directly; the current `messages` table retains encrypted chat history. Browser keyring material is serialized into `localStorage`.
-- `/demo`: separate Next.js demo surface backed by Express/Socket.IO, independently issued JWTs and repository adapters (memory, filesystem, Postgres). It does not exercise the same persistence/authentication path as `/app`.
-- These paths are not yet unified. Current encryption uses static browser P-256 ECDH, HKDF-SHA256 and AES-GCM; secure ratcheting and multi-device fanout are not implemented.
-- Existing SQL migrations and application table expectations require reconciliation before deploying a fresh environment.
+- **Production `/app`:** Next.js browser client using Supabase Auth, PostgREST/PostgreSQL, RLS policies, and Supabase Realtime. The atomic key-rotation RPC is a pending security migration gate, not yet part of the current main-branch client. Encrypted message history is retained in the Supabase `messages` table. The browser performs message encryption/decryption. Keyring persistence and backup still have known security limitations.
+- **Local-only `/demo`:** opt-in Next.js two-lane harness using a separate Express/Socket.IO service, demo JWTs, and in-memory/filesystem/PostgreSQL repository adapters. It has separate users and storage and is not a production API. The UI is disabled by default and forced off in production; the Express service refuses production startup.
+- **Current crypto:** browser P-256 ECDH, HKDF-SHA256 and AES-GCM. This is not a reviewed asynchronous ratchet; verified peer identity, forward secrecy and multi-device fanout are not implemented.
+- **Database state:** tracked Supabase migrations have historically drifted from client expectations. The reconciliation and security migrations must be applied and tested against both clean and upgraded databases before release. A checked-in migration is not proof that a hosted Supabase project has applied it.
+
+## Interim production boundary
+
+The only production path in this repository revision is `/app` with Supabase Auth + PostgreSQL RLS + Supabase Realtime. Sensitive atomic operations must use narrowly scoped RPCs; the key-rotation RPC is a pending release gate. The Express/Socket.IO service is a local test harness only. Do not deploy it as a second production backend or point production browser traffic at it.
+
+Authorization for production data must be enforced by PostgreSQL RLS and narrowly scoped RPCs, not by client-side filtering. The companion security migrations for profile privacy, message participants, atomic key rotation and message schema alignment are release gates; validate them on the actual project before enabling a production rollout. See [Production Backend Boundary](./18_Production_Backend_Boundary.md).
 
 ## Target logical architecture — self-hosted Whispr
 
@@ -61,19 +67,19 @@ flowchart TB
   MED -->|"Authorize object capabilities"| OBJ
 ```
 
-The diagram depicts **logical modules**, not independent microservices. Supabase is **not** part of the target runtime. Authentication uses a reviewed, self-hosted OIDC provider (Keycloak is an evaluated option), while Whispr controllers validate sessions and authorize device operations. PostgreSQL and object storage may be **cloud-managed** while their data contracts and access policies remain Whispr-owned. Reuse the current Express/Socket.IO code only after its auth/security issues are fixed.
+The diagram depicts **logical modules**, not independent microservices. Supabase is **not** part of the target runtime. The portable replacement targets direct Google OIDC; Whispr controllers validate Google sign-in, issue sessions and authorize device operations. PostgreSQL and object storage may be **cloud-managed** while their data contracts and access policies remain Whispr-owned. Reuse the current Express/Socket.IO code only after its auth/security issues are fixed.
 
 **No direct browser-to-PostgreSQL access in the target.** The app calls a versioned Whispr HTTP API and authenticated realtime gateway. Redis is non-authoritative; loss of wake-up notifications is repaired by mailbox fetch on reconnect. See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md) for controller ownership and safe cutover.
 
 ## Cloud deployment option (TARGET)
 
-The Whispr controller architecture can run on **cloud-hosted containers**, with privately networked **managed PostgreSQL**, private cloud object storage, cloud secrets/monitoring and optional managed Redis. A reviewed OIDC provider can also be deployed in isolated cloud containers. Application control, schema ownership, per-device authorization, ciphertext-only object rules and client E2EE do **not** depend on manually operating every database host or storage server.
+The Whispr controller architecture can run on **cloud-hosted containers**, with privately networked **managed PostgreSQL**, private cloud object storage, cloud secrets/monitoring and optional managed Redis. Google OIDC secrets stay in the protected Whispr backend. Application control, schema ownership, per-device authorization, ciphertext-only object rules and client E2EE do **not** depend on manually operating every database host or storage server.
 
 Start with one region and a modular monolith; use a stable HTTPS/WebSocket ingress. AWS ECS/Fargate, RDS and S3 form one illustrative profile, not an exclusive stack. Cloud hosting does not change the pending-only server mailbox or safe Supabase exit process. See [Cloud Hosting and Deployment](./16_Cloud_Hosting_and_Deployment.md).
 
 ## Preferred deployable topology — Vercel, Render, optional R2 (TARGET)
 
-**Vercel** hosts the existing Next.js `client/` and static assets; end-to-end encryption and persistent history execute in each client device. **Render** hosts Whispr's authenticated Node.js controllers, Socket.IO gateway and background workers, alongside a separately secured reviewed OIDC provider and **paid Render PostgreSQL**. Render Key Value is optional for ephemeral presence and multi-instance routing.
+**Vercel** hosts the existing Next.js `client/` and static assets; end-to-end encryption and persistent history execute in each client device. Run Whispr’s authenticated Node.js controllers, Socket.IO gateway and workers in a portable container with standard private PostgreSQL. Render and its managed PostgreSQL are optional examples. Render Key Value is optional for ephemeral presence and multi-instance routing.
 
 For **text-only messaging**, no cloud media object store is necessary. The **media feature later opts in to private Cloudflare R2**, using server-issued short-lived scoped S3-compatible transfer URLs and direct **client-encrypted** PUT/GET. AWS S3 is an alternative, not a required part of the platform. Render filesystem must not be the authoritative shared attachment store. Realtime wake-up hints do not replace durable pending mailboxes.
 
@@ -84,7 +90,7 @@ This is a **hosting choice, not a change in the crypto or data-trust model**. De
 | Component | Must do | Must not do |
 | --- | --- | --- |
 | Web client | Encrypt/decrypt, maintain encrypted history, durable outbox, verify peer identity, apply message state | Upload plaintext, export plaintext private keys into ordinary local storage |
-| Self-hosted OIDC + Whispr Auth/Device Controllers | Authenticate accounts, map trusted OIDC identities to local account UUIDs, register/revoke devices | Roll custom password/OAuth cryptography or equate account login with E2EE identity verification |
+| Google OIDC + Whispr Auth/Device Controllers | Authenticate accounts, map trusted OIDC identities to local account UUIDs, register/revoke devices | Roll custom password/OAuth cryptography or equate account login with E2EE identity verification |
 | Delivery mailbox | Persist only pending per-device encrypted envelopes, deduplicate, expire, authenticate fetch/ACK | Preserve a permanent server-side conversation transcript |
 | Media service | Accept encrypted chunks, enforce quota, return scoped object capabilities, expire blobs | Obtain plaintext files or file encryption keys |
 | Realtime gateway | Send wake-up hints and trigger mailbox fetch | Be the sole delivery mechanism or be treated as a durable queue |
@@ -143,7 +149,7 @@ No Kafka, Kubernetes, distributed microservice deployment, custom ratchet implem
 
 The Whispr deployment operates its own backend modules, PostgreSQL, self-hosted OIDC provider and private object store. The identity provider retains credential/MFA secrets; Whispr keeps only validated identity mappings and device access policies. Protect internal database, cache and object-store networks; use service-scoped credentials, TLS, audited migrations, backups and tested restores.
 
-The current Supabase-based `/app` and separate Express `/demo` remain **legacy implementation surfaces**, not a permitted long-term split. Replace them through additive migrations and client dual-read; verify old ciphertext/key backup recovery before disabling Supabase. Keep the legacy Supabase schema as evidence until retirement. See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md).
+The current Supabase-backed `/app` is the **interim production implementation**. The Express `/demo` remains a local-only test harness and must not be deployed as a production authority. A future Supabase exit is a separate staged migration: add Whispr-owned auth/controllers/mailbox, recover and verify old identities/key backups/ciphertext, test rollback, and only then retire Supabase. See [Production Backend Boundary](./18_Production_Backend_Boundary.md) and [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md).
 
 ## Required implementation proof
 

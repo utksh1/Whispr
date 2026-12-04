@@ -29,7 +29,7 @@ The RLS migrations and database RPCs must be applied to the Supabase project bef
 - `ENABLE_DEMO_TOOLS` defaults to false. The ciphertext-tampering endpoint is registered only when explicitly enabled for a local demonstration.
 - The Express entry point always binds to `127.0.0.1` and refuses all production startup. Do not deploy it as the `/app` backend or point production browser traffic at it.
 - Demo JWTs, demo filesystem storage, demo key records, and demo ciphertext history must never be imported into the production Supabase account/message store.
-- The privileged Next.js `/api/admin` demo endpoint is denied in production regardless of `ENABLE_DEMO_ADMIN`; if enabled in development, keep it on localhost and use disposable data only.
+- The privileged Next.js `/api/admin` demo endpoint is denied in production regardless of `ENABLE_DEMO_ADMIN`; if enabled in development, bind Next.js to loopback and use a separate disposable Supabase project. Never reuse production accounts, traffic or data.
 - Keep the demo test fixtures and credentials separate from production user data. Never enable demo tools against a production database.
 
 ## Deployment contract
