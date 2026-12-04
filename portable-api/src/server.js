@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { databaseConfig, serverConfig } from './config.js';
-import { migrations, readHistory, checkHistory } from './schema.js';
+import { migrations, readReadiness, checkHistory } from './schema.js';
 import { healthServer } from './http.js';
 
 try {
@@ -11,8 +11,9 @@ try {
   });
   pool.on('error', () => console.warn('Idle database connection failed'));
   const { server, drain } = healthServer(async () => {
-    const { rows } = await pool.query(readHistory);
-    checkHistory(rows, expected);
+    const { rows: [result] } = await pool.query(readReadiness);
+    if (!result.schema_usable) throw new Error('Application schema is unavailable');
+    checkHistory(result.history, expected);
   });
   let stopping = false;
   const shutdown = () => {

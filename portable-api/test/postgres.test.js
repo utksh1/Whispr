@@ -46,9 +46,23 @@ test('disposable Postgres: process health, repeat and concurrent migrations, rol
     const admin = new pg.Client(databaseConfig(env, 'migration'));
     await admin.connect();
     t.after(() => admin.end());
+    await admin.query('REVOKE USAGE ON SCHEMA whispr_app FROM whispr_runtime');
+    assert.equal((await request('/readyz')).status, 503);
+    assert.equal((await request('/livez')).status, 200);
+    await admin.query('GRANT USAGE ON SCHEMA whispr_app TO whispr_runtime');
+    assert.equal((await request('/readyz')).status, 200);
+
+    const { rows: [saved] } = await admin.query('SELECT checksum FROM whispr_meta.schema_migrations');
     await admin.query("UPDATE whispr_meta.schema_migrations SET checksum = 'drift'");
     assert.equal((await request('/readyz')).status, 503);
     await assert.rejects(migrate());
+    await admin.query('UPDATE whispr_meta.schema_migrations SET checksum = $1', [saved.checksum]);
+    assert.equal((await request('/readyz')).status, 200);
+
+    // The disposable fixture has no application data; leave the ledger intact.
+    await admin.query('DROP SCHEMA whispr_app');
+    assert.equal((await request('/readyz')).status, 503);
+    assert.equal((await request('/livez')).status, 200);
     api.kill('SIGTERM');
     assert.deepEqual(await stopped, [0, null]);
   });

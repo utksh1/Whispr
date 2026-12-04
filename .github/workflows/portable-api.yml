@@ -69,6 +69,16 @@ jobs:
           docker rm whispr-before-migration
           docker compose up -d --wait api
           curl -fsS http://127.0.0.1:8080/readyz
+      - name: Run regression suite against a fresh PostgreSQL volume
+        run: |
+          docker compose down -v
+          docker compose up -d --wait db
+          set -a
+          . ./.env
+          set +a
+          docker compose run --rm --no-deps \
+            -e DB_RUNTIME_USER=whispr_runtime -e DB_RUNTIME_PASSWORD \
+            -v "$PWD/test:/app/test:ro" migrate node --test test/postgres.test.js
       - name: Tear down disposable stack
         if: always()
         run: |
