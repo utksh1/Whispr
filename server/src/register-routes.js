@@ -1,9 +1,11 @@
 const { authenticateRequest } = require("./middleware/authenticate");
+const { createRateLimiter } = require("./middleware/rate-limit");
+const { resolveClientIp } = require("./middleware/client-ip");
 const { registerAuthMeRoute, registerAuthRoutes } = require("./routes/auth");
 const { registerUserRoutes } = require("./routes/users");
 const { registerMessageRoutes } = require("./routes/messages");
 
-function registerRoutes(app, { config, repositories, io }) {
+function registerRoutes(app, { config, repositories, io, trustProxy }) {
   /**
    * @openapi
    * /:
@@ -49,13 +51,32 @@ function registerRoutes(app, { config, repositories, io }) {
     });
   });
 
+  const authLimit = createRateLimiter({
+    limit: config.authRateLimit,
+    windowMs: config.authRateWindowMs,
+    keyFn: (req) => resolveClientIp(req, trustProxy),
+  });
+  app.use("/auth/register", authLimit.middleware);
+  app.use("/auth/login", authLimit.middleware);
+
   registerAuthRoutes(app, { config, repositories });
 
   app.use(authenticateRequest(config));
 
+  const userSearchLimit = createRateLimiter({
+    limit: config.userSearchRateLimit,
+    windowMs: config.userSearchRateWindowMs,
+    keyFn: (req) => req.auth.sub,
+  });
+  const messageLimit = createRateLimiter({
+    limit: config.messageRateLimit,
+    windowMs: config.messageRateWindowMs,
+    keyFn: (req) => req.auth.sub,
+  });
+
   registerAuthMeRoute(app, { repositories });
-  registerUserRoutes(app, { repositories });
-  registerMessageRoutes(app, { config, repositories, io });
+  registerUserRoutes(app, { repositories, userSearchLimit });
+  registerMessageRoutes(app, { config, repositories, io, messageLimit });
 }
 
 module.exports = {

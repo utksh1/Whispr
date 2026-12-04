@@ -6,6 +6,8 @@ Express/Socket.IO service used only by the **local `/demo` test harness**. The p
 
 Node.js, Express, Socket.IO, Zod, Helmet, CORS, dotenv and repository adapters for **filesystem** (configured default), **memory** and **PostgreSQL**. The PostgreSQL adapter contains schema/runtime issues and should not be assumed production-ready.
 
+The filesystem adapter serializes mutations, writes a permission-restricted temporary file, flushes it, and atomically renames it over the data file. A failed write is propagated to the request handler and the in-memory mutation is rolled back; repository reads wait for pending writes. Startup ignores only a missing data file—other read or parse failures stop startup rather than silently starting with empty data.
+
 ## Current routes
 
 | Method | Route | Purpose |
@@ -18,7 +20,7 @@ Node.js, Express, Socket.IO, Zod, Helmet, CORS, dotenv and repository adapters f
 | GET/POST | `/conversations/:peerUsername/messages` | Server-retained demo ciphertext history |
 | POST | `/messages/:messageId/tamper` | **Demo-only** when enabled |
 
-OpenAPI: `http://127.0.0.1:4000/openapi.json`; Swagger UI: `http://127.0.0.1:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events.
+OpenAPI: `http://127.0.0.1:4000/openapi.json`; Swagger UI: `http://127.0.0.1:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events. Incoming handshakes are rate-limited by IP, and Socket.IO rejects packets larger than `SOCKET_MAX_HTTP_BUFFER_SIZE`.
 
 ## Start for isolated development
 
@@ -34,6 +36,11 @@ Health: `curl http://127.0.0.1:4000/health`.
 **Local-only boundary:** this Express service refuses startup when `NODE_ENV=production` and the entry point always binds to `127.0.0.1`. Do not publish or proxy that listener. Tampering tools are off by default, require `NODE_ENV=development` and `ENABLE_DEMO_TOOLS=true`, and are omitted from OpenAPI when disabled. The current config still has a predictable fallback `JWT_SECRET` until the separate fail-closed secret change is merged.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
+
+Rate and payload controls are configurable with `AUTH_RATE_LIMIT` / `AUTH_RATE_WINDOW_MS` (register and login, per IP), `USER_SEARCH_RATE_LIMIT` / `USER_SEARCH_RATE_WINDOW_MS` (user search, per account), `MESSAGE_RATE_LIMIT` / `MESSAGE_RATE_WINDOW_MS` (message sends, per account), `SOCKET_HANDSHAKE_RATE_LIMIT` / `SOCKET_HANDSHAKE_RATE_WINDOW_MS` (Socket.IO handshakes, per IP), `JSON_BODY_LIMIT` (Express JSON body size) and `SOCKET_MAX_HTTP_BUFFER_SIZE` (Socket.IO packet bytes). Defaults are 10 auth requests per 15 minutes, 60 searches per minute, 30 message sends per minute, 20 socket handshakes per minute, 64 KB HTTP JSON bodies and 1 MB Socket.IO packets. HTTP throttling returns `429` with `error: "rate_limit_exceeded"` and `Retry-After`; oversized HTTP JSON returns `413` with `error: "payload_too_large"`.
+
+**Deployment note:** rate-limit counters are in process memory. They are suitable for this single-process demo server, but do not coordinate across multiple instances or survive restarts. A horizontally scaled deployment must use a shared atomic store (for example Redis) and must configure trusted proxy handling correctly before relying on client IP limits. The server does not trust arbitrary `X-Forwarded-For` headers.
+
 
 Tests:
 
@@ -84,3 +91,7 @@ Evolve toward a self-hosted modular backend hosting authenticated device directo
 Do not add a permanent server-side messages archive to the target architecture or advertise browser-independent identity verification without client key pinning.
 
 See [Architecture](../Docs/04_System_Architecture.md), [API](../Docs/09_API_Design.md), [Database](../Docs/08_Database_Design.md), [Roadmap](../Docs/10_Development_Roadmap.md).
+
+### Filesystem adapter durability
+
+The filesystem adapter is for a single local process. It loads its snapshot once per repository instance (restart to reload), serializes mutations, synchronizes each private temporary file before atomic replacement, and rejects persistence errors. Initialization fails closed if the snapshot cannot be read or parsed. There is no cross-process writer lock or parent-directory synchronization, so do not share a snapshot across replicas or assume the last rename survives power loss. Use a transactional database for multi-process or crash-durability requirements.
