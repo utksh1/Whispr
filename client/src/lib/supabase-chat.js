@@ -606,7 +606,7 @@ export async function deleteConversationMessages(selfUserId, peerUserId) {
   }
 }
 
-export function subscribeToSupabaseMessages(onChange) {
+export function subscribeToSupabaseMessages(onChange, onSubscribed) {
   const channel = supabase
     .channel("whispr-messages")
     .on(
@@ -618,7 +618,9 @@ export function subscribeToSupabaseMessages(onChange) {
       },
       onChange
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") onSubscribed?.();
+    });
 
   return () => {
     supabase.removeChannel(channel);

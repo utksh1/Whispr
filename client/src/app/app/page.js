@@ -619,7 +619,10 @@ export default function AppSurface() {
 
   useEffect(() => {
     if (!accountUser) return undefined;
-    const unsubscribeMessages = subscribeToSupabaseMessages(() => refreshConversation());
+    const unsubscribeMessages = subscribeToSupabaseMessages(
+      () => refreshConversation(),
+      () => refreshConversation()
+    );
     const unsubscribeProfiles = subscribeToSupabaseProfiles(() => refreshContacts());
     
     // Fallback polling for extra reliability

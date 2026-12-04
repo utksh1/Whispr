@@ -1,8 +1,8 @@
 import { expect, it, vi } from "vitest";
-import { listConversationMessages } from "../src/lib/supabase-chat";
+import { listConversationMessages, subscribeToSupabaseMessages } from "../src/lib/supabase-chat";
 import { supabase } from "../src/lib/supabase";
 
-vi.mock("../src/lib/supabase", () => ({ supabase: { from: vi.fn() } }));
+vi.mock("../src/lib/supabase", () => ({ supabase: { from: vi.fn(), channel: vi.fn(), removeChannel: vi.fn() } }));
 
 it("loads the latest 100 messages and renders them oldest to newest", async () => {
   const rows = Array.from({ length: 105 }, (_, i) => ({
@@ -27,4 +27,27 @@ it("loads the latest 100 messages and renders them oldest to newest", async () =
     ["id", { ascending: false }],
   ]);
   expect(result.map(({ id }) => id)).toEqual(rows.slice(5).map(({ id }) => id));
+});
+
+it("refreshes open history when realtime resubscribes and handles new message events independently", () => {
+  const listener = vi.fn();
+  const catchUp = vi.fn();
+  const channel = {
+    on: vi.fn().mockReturnThis(),
+    subscribe: vi.fn().mockReturnThis(),
+  };
+  supabase.channel.mockReturnValue(channel);
+  const unsubscribe = subscribeToSupabaseMessages(listener, catchUp);
+  const [event, filter, onMessage] = channel.on.mock.calls[0];
+  const [onStatus] = channel.subscribe.mock.calls[0];
+  expect(event).toBe("postgres_changes");
+  expect(filter).toEqual({ schema: "public", table: "messages", event: "*" });
+  onStatus("SUBSCRIBED");
+  onMessage({ eventType: "INSERT" });
+  onStatus("TIMED_OUT");
+  onStatus("SUBSCRIBED");
+  expect(catchUp).toHaveBeenCalledTimes(2);
+  expect(listener).toHaveBeenCalledOnce();
+  unsubscribe();
+  expect(supabase.removeChannel).toHaveBeenCalledWith(channel);
 });
