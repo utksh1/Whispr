@@ -43,6 +43,12 @@ function loadConfig() {
 
   const port = parsePositiveInteger(process.env.PORT, 4000);
   const allowedOrigins = parseAllowedOrigins(process.env.CLIENT_ORIGIN);
+  const nodeEnv = normalizeString(process.env.NODE_ENV, "development").toLowerCase();
+  const enableDemoTools = parseBoolean(process.env.ENABLE_DEMO_TOOLS);
+
+  if (nodeEnv === "production" && enableDemoTools) {
+    throw new Error("ENABLE_DEMO_TOOLS cannot be enabled in production");
+  }
 
   // Always allow the server's own origin and 127.0.0.1 for the Swagger UI
   const selfOrigins = [`http://localhost:${port}`, `http://127.0.0.1:${port}`];
@@ -57,11 +63,23 @@ function loadConfig() {
     jwtSecret,
     tokenTtlSeconds: parsePositiveInteger(process.env.TOKEN_TTL_SECONDS, 60 * 60 * 24 * 7),
     allowedOrigins,
-    enableDemoTools: parseBoolean(process.env.ENABLE_DEMO_TOOLS),
+    nodeEnv,
+    enableDemoTools,
     storageDriver: normalizeString(process.env.STORAGE_DRIVER, "filesystem"),
     storagePath: normalizeString(process.env.STORAGE_PATH, "data/db.json"),
     databaseUrl: normalizeString(process.env.DATABASE_URL),
     disableRealtime: parseBoolean(process.env.DISABLE_REALTIME),
+    trustedProxyCidrs: normalizeString(process.env.TRUSTED_PROXY_CIDRS),
+    authRateLimit: parsePositiveInteger(process.env.AUTH_RATE_LIMIT, 10),
+    authRateWindowMs: parsePositiveInteger(process.env.AUTH_RATE_WINDOW_MS, 15 * 60 * 1000),
+    userSearchRateLimit: parsePositiveInteger(process.env.USER_SEARCH_RATE_LIMIT, 60),
+    userSearchRateWindowMs: parsePositiveInteger(process.env.USER_SEARCH_RATE_WINDOW_MS, 60 * 1000),
+    messageRateLimit: parsePositiveInteger(process.env.MESSAGE_RATE_LIMIT, 30),
+    messageRateWindowMs: parsePositiveInteger(process.env.MESSAGE_RATE_WINDOW_MS, 60 * 1000),
+    socketHandshakeRateLimit: parsePositiveInteger(process.env.SOCKET_HANDSHAKE_RATE_LIMIT, 20),
+    socketHandshakeRateWindowMs: parsePositiveInteger(process.env.SOCKET_HANDSHAKE_RATE_WINDOW_MS, 60 * 1000),
+    jsonBodyLimit: normalizeString(process.env.JSON_BODY_LIMIT, "64kb"),
+    socketMaxHttpBufferSize: parsePositiveInteger(process.env.SOCKET_MAX_HTTP_BUFFER_SIZE, 1024 * 1024),
   };
 }
 

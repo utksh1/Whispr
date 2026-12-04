@@ -62,7 +62,7 @@ function serializeMessage(message) {
  *       200:
  *         description: List of messages.
  */
-function registerMessageRoutes(app, { config, repositories, io }) {
+function registerMessageRoutes(app, { config, repositories, io, messageLimit }) {
   app.get("/conversations", async (req, res, next) => {
     try {
       const conversations = await repositories.messages.listConversations(req.auth.sub);
@@ -127,7 +127,7 @@ function registerMessageRoutes(app, { config, repositories, io }) {
    *       201:
    *         description: Message sent.
    */
-  app.post("/conversations/:peerUsername/messages", async (req, res, next) => {
+  app.post("/conversations/:peerUsername/messages", messageLimit.middleware, async (req, res, next) => {
     try {
       const input = validate(createMessageSchema, req.body);
       const sender = await repositories.users.findById(req.auth.sub);
@@ -181,59 +181,57 @@ function registerMessageRoutes(app, { config, repositories, io }) {
     }
   });
 
-  /**
-   * @openapi
-   * /messages/{messageId}/tamper:
-   *   post:
-   *     summary: Tamper Message
-   *     description: Demo-only endpoint that intentionally corrupts stored ciphertext.
-   *     tags: [Demo]
-   *     security:
-   *       - bearerAuth: []
-   *     parameters:
-   *       - in: path
-   *         name: messageId
-   *         required: true
-   *         schema:
-   *           type: string
-   *     responses:
-   *       200:
-   *         description: Message tampered.
-   */
-  app.post("/messages/:messageId/tamper", async (req, res, next) => {
-    try {
-      if (!config.enableDemoTools) {
-        throw new HttpError(404, "route_not_found");
+  if (config.enableDemoTools) {
+    /**
+     * @openapi
+     * /messages/{messageId}/tamper:
+     *   post:
+     *     summary: Tamper Message
+     *     description: Demo-only endpoint that intentionally corrupts stored ciphertext.
+     *     tags: [Demo]
+     *     security:
+     *       - bearerAuth: []
+     *     parameters:
+     *       - in: path
+     *         name: messageId
+     *         required: true
+     *         schema:
+     *           type: string
+     *     responses:
+     *       200:
+     *         description: Message tampered.
+     */
+    app.post("/messages/:messageId/tamper", async (req, res, next) => {
+      try {
+        const existingMessage = await repositories.messages.findById(req.params.messageId);
+
+        if (!existingMessage) {
+          throw new HttpError(404, "message_not_found");
+        }
+
+        if (![existingMessage.senderId, existingMessage.receiverId].includes(req.auth.sub)) {
+          throw new HttpError(403, "forbidden");
+        }
+
+        const message = await repositories.messages.markTampered(
+          req.params.messageId,
+          mutateBase64
+        );
+        const serializedMessage = serializeMessage(message);
+
+        if (!config.disableRealtime) {
+          io.to(`user:${existingMessage.senderId}`).emit("message:tampered", serializedMessage);
+          io.to(`user:${existingMessage.receiverId}`).emit("message:tampered", serializedMessage);
+        }
+
+        res.json({
+          message: serializedMessage,
+        });
+      } catch (error) {
+        next(error);
       }
-
-      const existingMessage = await repositories.messages.findById(req.params.messageId);
-
-      if (!existingMessage) {
-        throw new HttpError(404, "message_not_found");
-      }
-
-      if (![existingMessage.senderId, existingMessage.receiverId].includes(req.auth.sub)) {
-        throw new HttpError(403, "forbidden");
-      }
-
-      const message = await repositories.messages.markTampered(
-        req.params.messageId,
-        mutateBase64
-      );
-      const serializedMessage = serializeMessage(message);
-
-      if (!config.disableRealtime) {
-        io.to(`user:${existingMessage.senderId}`).emit("message:tampered", serializedMessage);
-        io.to(`user:${existingMessage.receiverId}`).emit("message:tampered", serializedMessage);
-      }
-
-      res.json({
-        message: serializedMessage,
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
+    });
+  }
 }
 
 module.exports = {

@@ -6,6 +6,8 @@ Express/Socket.IO service used by the **`/demo`** route of the existing Whispr r
 
 Node.js, Express, Socket.IO, Zod, Helmet, CORS, dotenv and repository adapters for **filesystem** (configured default), **memory** and **PostgreSQL**. The PostgreSQL adapter contains schema/runtime issues and should not be assumed production-ready.
 
+The filesystem adapter serializes mutations, writes a permission-restricted temporary file, flushes it, and atomically renames it over the data file. A failed write is propagated to the request handler and the in-memory mutation is rolled back; repository reads wait for pending writes. Startup ignores only a missing data file—other read or parse failures stop startup rather than silently starting with empty data.
+
 ## Current routes
 
 | Method | Route | Purpose |
@@ -18,7 +20,7 @@ Node.js, Express, Socket.IO, Zod, Helmet, CORS, dotenv and repository adapters f
 | GET/POST | `/conversations/:peerUsername/messages` | Server-retained demo ciphertext history |
 | POST | `/messages/:messageId/tamper` | **Demo-only** when enabled |
 
-OpenAPI: `http://localhost:4000/openapi.json`; Swagger UI: `http://localhost:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events.
+OpenAPI: `http://localhost:4000/openapi.json`; Swagger UI: `http://localhost:4000/docs`. Socket.IO uses JWT auth at handshake and broadcasts encrypted message events. Incoming handshakes are rate-limited by IP, and Socket.IO rejects packets larger than `SOCKET_MAX_HTTP_BUFFER_SIZE`.
 
 ## Start for isolated development
 
@@ -31,9 +33,16 @@ npm start
 
 Health: `curl http://localhost:4000/health`.
 
-**JWT secret requirement:** the server now fails startup if `JWT_SECRET` is missing, shorter than 32 UTF-8 bytes, or an obvious low-diversity or example value. These checks are not an entropy guarantee. Generate a unique secret with `openssl rand -hex 32` and place it in the server environment. The example file intentionally leaves the value blank. On rotation, update the secret on all instances together; existing signed sessions will be invalid and users will need to sign in again. Never reuse a secret across environments. Demo tools remain enabled in the example environment; disable them before exposing the demo server beyond a trusted local environment.
+**JWT secret requirement:** the server now fails startup if `JWT_SECRET` is missing, shorter than 32 UTF-8 bytes, or an obvious low-diversity or example value. These checks are not an entropy guarantee. Generate a unique secret with `openssl rand -hex 32` and place it in the server environment. The example file intentionally leaves the value blank. On rotation, update the secret on all instances together; existing signed sessions will be invalid and users will need to sign in again. Never reuse a secret across environments.
+
+Demo mutation toolsare disabled by default, their route is registered only when `ENABLE_DEMO_TOOLS=true`, and startup refuses that flag when `NODE_ENV=production`. When enabled, the Node entry point binds only to `127.0.0.1`; point the local client and Swagger UI there, and do not publish or proxy that listener. The OpenAPI document omits the tamper operation whenever it is disabled. The demo is not a production deployment.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
+
+Rate and payload controls are configurable with `AUTH_RATE_LIMIT` / `AUTH_RATE_WINDOW_MS` (register and login, per IP), `USER_SEARCH_RATE_LIMIT` / `USER_SEARCH_RATE_WINDOW_MS` (user search, per account), `MESSAGE_RATE_LIMIT` / `MESSAGE_RATE_WINDOW_MS` (message sends, per account), `SOCKET_HANDSHAKE_RATE_LIMIT` / `SOCKET_HANDSHAKE_RATE_WINDOW_MS` (Socket.IO handshakes, per IP), `JSON_BODY_LIMIT` (Express JSON body size) and `SOCKET_MAX_HTTP_BUFFER_SIZE` (Socket.IO packet bytes). Defaults are 10 auth requests per 15 minutes, 60 searches per minute, 30 message sends per minute, 20 socket handshakes per minute, 64 KB HTTP JSON bodies and 1 MB Socket.IO packets. HTTP throttling returns `429` with `error: "rate_limit_exceeded"` and `Retry-After`; oversized HTTP JSON returns `413` with `error: "payload_too_large"`.
+
+**Deployment note:** rate-limit counters are in process memory. They are suitable for this single-process demo server, but do not coordinate across multiple instances or survive restarts. A horizontally scaled deployment must use a shared atomic store (for example Redis) and must configure trusted proxy handling correctly before relying on client IP limits. The server does not trust arbitrary `X-Forwarded-For` headers.
+
 
 Tests:
 
@@ -84,3 +93,7 @@ Evolve toward a self-hosted modular backend hosting authenticated device directo
 Do not add a permanent server-side messages archive to the target architecture or advertise browser-independent identity verification without client key pinning.
 
 See [Architecture](../Docs/04_System_Architecture.md), [API](../Docs/09_API_Design.md), [Database](../Docs/08_Database_Design.md), [Roadmap](../Docs/10_Development_Roadmap.md).
+
+### Filesystem adapter durability
+
+The filesystem adapter is for a single local process. It loads its snapshot once per repository instance (restart to reload), serializes mutations, synchronizes each private temporary file before atomic replacement, and rejects persistence errors. Initialization fails closed if the snapshot cannot be read or parsed. There is no cross-process writer lock or parent-directory synchronization, so do not share a snapshot across replicas or assume the last rename survives power loss. Use a transactional database for multi-process or crash-durability requirements.
