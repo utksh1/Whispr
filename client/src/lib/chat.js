@@ -233,3 +233,18 @@ export function isCurrentConversation({
     peerIdentity === currentPeerIdentity
   );
 }
+
+// Guard both send and delete synchronously, before React renders disabled controls.
+export function createConversationWriteGate() {
+  let owner = null;
+  return {
+    acquire() {
+      if (owner) return null;
+      const token = Symbol();
+      owner = token;
+      return () => {
+        if (owner === token) owner = null;
+      };
+    },
+  };
+}

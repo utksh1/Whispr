@@ -31,7 +31,7 @@ import {
   hydrateStoredIdentity,
   serializeIdentity,
 } from "@/lib/crypto";
-import { decryptConversationMessages, isCurrentConversation, isCurrentConversationRequest, mergeConversationMessage } from "@/lib/chat";
+import { createConversationWriteGate, decryptConversationMessages, isCurrentConversation, isCurrentConversationRequest, mergeConversationMessage } from "@/lib/chat";
 import { buildScopedStorageKey, readStoredJson, writeStoredJson } from "@/lib/storage";
 import { TopAppBar } from "@/components/ui/TopAppBar";
 import { Sidebar } from "@/components/ui/Sidebar";
@@ -171,7 +171,13 @@ export default function AppSurface() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPeer, setSelectedPeer] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [messageDraft, setMessageDraft] = useState("");
+  const [messageDraft, setMessageDraftValue] = useState("");
+  const draftRevisionRef = useRef(0);
+  const [conversationWriteGate] = useState(createConversationWriteGate);
+  const setMessageDraft = useCallback((value) => {
+    draftRevisionRef.current += 1;
+    setMessageDraftValue(value);
+  }, []);
   const [status, setStatus] = useState("Opening your secure workspace...");
   const [error, setError] = useState("");
   const [isBusy, setIsBusy] = useState(false);
@@ -457,9 +463,10 @@ export default function AppSurface() {
       messageMutationVersionRef.current += 1;
       selectedPeerRef.current = peer;
       setMessages([]);
+      setMessageDraft("");
     }
     setSelectedPeer(peer);
-  }, []);
+  }, [setMessageDraft]);
 
   const refreshContacts = useCallback(async () => {
     if (!accountUserRef.current) {
@@ -720,10 +727,12 @@ export default function AppSurface() {
   async function handleSendMessage(event) {
     event.preventDefault();
     const draft = messageDraft.trim();
+    const draftRevision = draftRevisionRef.current;
+    const targetUser = accountUserRef.current;
     const targetPeer = selectedPeerRef.current;
     const conversationGeneration = conversationGenerationRef.current;
     const targetPeerIdentity = getPeerIdentity(targetPeer);
-    if (!targetPeer || !draft) return;
+    if (!targetUser || !targetPeer || !draft || targetPeerIdentity !== getPeerIdentity(selectedPeer)) return;
 
     if (!isIdentityPublicKeyUploaded(identityRef.current, profileRef.current)) {
       setError(
@@ -732,6 +741,8 @@ export default function AppSurface() {
       return;
     }
 
+    const releaseWrite = conversationWriteGate.acquire();
+    if (!releaseWrite) return;
     setError("");
     setIsBusy(true);
     try {
@@ -744,14 +755,14 @@ export default function AppSurface() {
         receiverPublicKey: receiver.publicKey,
       });
       const savedMessage = await createEncryptedMessage({
-        sender: accountUserRef.current,
+        sender: targetUser,
         senderProfile: currentProfile,
         receiver,
         encryptedMessage,
       });
       const [decryptedMessage] = await decryptMessages([savedMessage]);
 
-      if (!isCurrentConversation({
+      if (targetUser.id !== accountUserRef.current?.id || !isCurrentConversation({
         conversationGeneration,
         currentConversationGeneration: conversationGenerationRef.current,
         peerIdentity: targetPeerIdentity,
@@ -765,10 +776,11 @@ export default function AppSurface() {
       setMessages((currentMessages) =>
         mergeConversationMessage(currentMessages, decryptedMessage)
       );
-      setMessageDraft("");
+      if (draftRevisionRef.current === draftRevision) setMessageDraft("");
     } catch (e) {
       setError(readableSupabaseError(e));
     } finally {
+      releaseWrite();
       setIsBusy(false);
     }
   }
@@ -809,6 +821,8 @@ export default function AppSurface() {
       return;
     }
 
+    const releaseWrite = conversationWriteGate.acquire();
+    if (!releaseWrite) return;
     setError("");
     setIsDeletingConversation(true);
 
@@ -820,14 +834,18 @@ export default function AppSurface() {
       }
 
       await deleteConversationMessages(currentUser.id, peerUserId);
-      messageMutationVersionRef.current += 1;
-      refreshRequestIdRef.current += 1;
-      setMessages([]);
-      setStatus(`Deleted the chat with ${peer.username}.`);
+      if (currentUser.id === accountUserRef.current?.id &&
+          getPeerIdentity(peer) === getPeerIdentity(selectedPeerRef.current)) {
+        messageMutationVersionRef.current += 1;
+        refreshRequestIdRef.current += 1;
+        setMessages([]);
+        setStatus(`Deleted the chat with ${peer.username}.`);
+      }
       refreshContacts();
     } catch (requestError) {
       setError(readableSupabaseError(requestError));
     } finally {
+      releaseWrite();
       setIsDeletingConversation(false);
     }
   }

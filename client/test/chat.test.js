@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createConversationWriteGate,
   isCurrentConversation,
   isCurrentConversationRequest,
   mergeConversationMessage,
@@ -99,5 +100,20 @@ describe("conversation request concurrency", () => {
       mutationVersion: 0,
       currentMutationVersion: 0,
     })).toBe(false);
+  });
+});
+
+describe("conversation write gate", () => {
+  it("serializes overlapping sends and deletes and ignores stale releases", () => {
+    const gate = createConversationWriteGate();
+    const releaseSend = gate.acquire();
+    expect(gate.acquire()).toBeNull();
+    releaseSend();
+    const releaseDelete = gate.acquire();
+    expect(releaseDelete).toBeTypeOf("function");
+    releaseSend();
+    expect(gate.acquire()).toBeNull();
+    releaseDelete();
+    expect(gate.acquire()).toBeTypeOf("function");
   });
 });
