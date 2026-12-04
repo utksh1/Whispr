@@ -109,6 +109,36 @@ describe("supabase chat helpers", () => {
     await expect(getCurrentSupabaseUser()).resolves.toBeNull();
   });
 
+  it("does not expose profile email fields in profile helpers", async () => {
+    const row = {
+      id: "user-1",
+      username: "alice",
+      username_lower: "alice",
+      email: "private@example.com",
+      public_key: "public-key",
+      active_public_key_id: "key-1",
+      has_public_key: true,
+      has_private_key_backup: false,
+      updated_at: "2026-04-18T00:00:00.000Z",
+    };
+    const ownProfile = makeBuilder({ data: row, error: null });
+    const peerProfile = makeBuilder({ data: row, error: null });
+    fromMock.mockReturnValueOnce(ownProfile).mockReturnValueOnce(peerProfile);
+
+    const { getProfile, findUserByUsername } = await import("../src/lib/supabase-chat");
+    const own = await getProfile("user-1");
+    const peer = await findUserByUsername("alice");
+
+    expect(own.email).toBeUndefined();
+    expect(peer.email).toBeUndefined();
+    expect(ownProfile.select).toHaveBeenCalledWith(
+      "id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at"
+    );
+    expect(peerProfile.select).toHaveBeenCalledWith(
+      "id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at"
+    );
+  });
+
   it("creates a profile and falls back when the first username conflicts", async () => {
     const getProfileBuilder = makeBuilder({ data: null, error: null });
     const raceCheckBuilder = makeBuilder({ data: null, error: null });
@@ -251,6 +281,34 @@ describe("supabase chat helpers", () => {
       },
     ]);
     expect(listBuilder.ilike).toHaveBeenCalledWith("username_lower", "pe%");
+  });
+
+  it("rotates public keys through the atomic database RPC", async () => {
+    rpcMock.mockResolvedValueOnce({
+      data: {
+        id: "user-1",
+        username: "alice",
+        username_lower: "alice",
+        public_key: "new-public-key",
+        active_public_key_id: "key-2",
+        has_public_key: true,
+        has_private_key_backup: false,
+        updated_at: "2026-04-18T00:00:00.000Z",
+      },
+      error: null,
+    });
+
+    const { uploadPublicKeyForUser } = await import("../src/lib/supabase-chat");
+    const profile = await uploadPublicKeyForUser({
+      publicKey: "new-public-key",
+      keyId: "key-2",
+    });
+
+    expect(rpcMock).toHaveBeenCalledWith("rotate_public_key", {
+      p_key_id: "key-2",
+      p_public_key: "new-public-key",
+    });
+    expect(profile.activePublicKeyId).toBe("key-2");
   });
 
   it("creates and lists encrypted messages", async () => {

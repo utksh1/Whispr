@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { TopAppBar } from "@/components/ui/TopAppBar";
 import { BottomNavBar } from "@/components/ui/BottomNavBar";
 import { Icon } from "@/components/ui/Icon";
-import { buildScopedStorageKey, readStoredJson } from "@/lib/storage";
+import { deleteAccountIdentity, readAccountIdentity } from "@/lib/device-identity";
 import {
   ensureProfile,
   getCurrentSupabaseUser,
@@ -13,23 +13,19 @@ import {
 } from "@/lib/supabase-chat";
 import { useRouter } from "next/navigation";
 
-const LEGACY_APP_IDENTITY_KEY = "whispr-supabase-identity";
-const APP_IDENTITY_KEY_PREFIX = "whispr-supabase-identity";
 
 export default function SecurityPage() {
   const router = useRouter();
   const [isBusy, setIsBusy] = useState(false);
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [storageError, setStorageError] = useState("");
   const [keyStats, setKeyStats] = useState({ count: 0, activeId: null });
   const hasLocalKeys = keyStats.count > 0;
   const hasPublishedKey = Boolean(profile?.hasPublicKey && profile?.activePublicKeyId);
 
-  function getScopedIdentityKey(userId) {
-    return buildScopedStorageKey(APP_IDENTITY_KEY_PREFIX, userId);
-  }
-
   useEffect(() => {
+    let cancelled = false;
     async function loadProfile() {
       const user = await getCurrentSupabaseUser();
 
@@ -38,13 +34,12 @@ export default function SecurityPage() {
         return;
       }
 
-      setUser(user);
       const nextProfile = await ensureProfile(user);
+      if (cancelled) return;
+      setUser(user);
       setProfile(nextProfile);
-
-      const scopedIdentity = readStoredJson(getScopedIdentityKey(user.id));
-      const legacyIdentity = readStoredJson(LEGACY_APP_IDENTITY_KEY);
-      const identity = scopedIdentity || legacyIdentity;
+      const { record: identity } = await readAccountIdentity(user.id, nextProfile);
+      if (cancelled) return;
 
       if (identity?.keyring?.length) {
         setKeyStats({
@@ -62,9 +57,10 @@ export default function SecurityPage() {
       }
     }
 
-    loadProfile().catch((error) => {
-      console.error(error);
+    loadProfile().catch(() => {
+      if (!cancelled) setStorageError("Your stored device keys could not be read.");
     });
+    return () => { cancelled = true; };
   }, [router]);
 
   const handleLogout = async () => {
@@ -73,20 +69,28 @@ export default function SecurityPage() {
   };
 
   const handleNuke = async () => {
-    if (!confirm("ARE YOU ABSOLUTELY SURE? This will permanently delete your local encryption keys and messages. You cannot recover your messages without these keys.")) {
+    if (!user?.id || !confirm("Delete this account’s encryption keys from this browser? This does not delete server messages or encrypted backups.")) {
       return;
     }
 
     setIsBusy(true);
+    setStorageError("");
     try {
-      if (user?.id) {
-        localStorage.removeItem(getScopedIdentityKey(user.id));
+      if ((await getCurrentSupabaseUser())?.id !== user.id) {
+        throw new Error("identity_account_changed");
       }
-      localStorage.removeItem(LEGACY_APP_IDENTITY_KEY);
+      await deleteAccountIdentity(user.id, profile);
+      setKeyStats({ count: 0, activeId: null });
+    } catch {
+      setStorageError("The local key deletion could not be verified. Please try again.");
+      setIsBusy(false);
+      return;
+    }
+    try {
       await logoutFromSupabase();
       router.replace("/app");
-    } catch (e) {
-      console.error(e);
+    } catch {
+      setStorageError("Local keys were deleted, but sign-out failed. Please sign out before returning to chat.");
     } finally {
       setIsBusy(false);
     }
@@ -153,6 +157,7 @@ export default function SecurityPage() {
               <p className="text-on-surface-variant font-light">Whispr uses zero-knowledge architecture. Your keys never leave this device unencrypted.</p>
             </header>
 
+            {storageError && <p role="alert" className="mb-6 text-error">{storageError}</p>}
             <div className="space-y-6">
               <section className="bg-surface-container-low p-8 rounded-[3rem] border border-outline-variant/10">
                 <h3 className="text-xl font-bold mb-6">Encryption Keys</h3>
@@ -195,12 +200,12 @@ export default function SecurityPage() {
                 <div className="space-y-3">
                   <button 
                     onClick={handleNuke}
-                    disabled={isBusy}
+                    disabled={isBusy || !user?.id}
                     className="w-full text-left p-6 bg-error-container/5 hover:bg-error-container/10 transition-colors rounded-[2rem] flex items-center justify-between group disabled:opacity-50"
                   >
                     <div>
-                      <h4 className="font-bold text-error">Nuke Local Content</h4>
-                      <p className="text-sm text-error/60 font-light">Wipes all messages and your local keyring. Cannot be undone.</p>
+                      <h4 className="font-bold text-error">Delete This Browser’s Keys</h4>
+                      <p className="text-sm text-error/60 font-light">Removes the local keyring for this account. Server messages and encrypted backups are not deleted.</p>
                     </div>
                     <Icon name="delete_forever" className="text-2xl text-error" />
                   </button>

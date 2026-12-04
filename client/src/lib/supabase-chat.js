@@ -1,5 +1,9 @@
 import { supabase } from "./supabase";
 
+// Keep every profile read/return path compatible with the column grants.
+const PROFILE_FIELDS =
+  "id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at";
+
 function normalizeUsername(value) {
   return value.trim().toLowerCase().replace(/\s+/g, "-");
 }
@@ -60,7 +64,7 @@ function mapProfile(profile) {
   }
 
   return {
-    ...profile,
+    id: profile.id,
     userId: profile.id,
     username: profile.username,
     usernameLower: profile.username_lower,
@@ -173,14 +177,13 @@ async function createProfile(user, requestedUsername = "") {
         id: authUserId(user),
         username: safeUsername,
         username_lower: safeUsername,
-        email: user.email,
         public_key: "",
         active_public_key_id: "",
         has_public_key: false,
         has_private_key_backup: false,
         updated_at: now,
       })
-      .select()
+      .select(PROFILE_FIELDS)
       .single();
 
     if (!error) {
@@ -244,7 +247,7 @@ export function subscribeToSupabaseAuth(onChange) {
 export async function getProfile(userId) {
   const { data, error } = await supabase
     .from("profiles")
-    .select("*")
+    .select(PROFILE_FIELDS)
     .eq("id", userId)
     .maybeSingle();
 
@@ -386,7 +389,7 @@ export async function findUserByUsername(username) {
   const safeUsername = normalizeUsername(username);
   const { data, error } = await supabase
     .from("profiles")
-    .select("*")
+    .select(PROFILE_FIELDS)
     .eq("username_lower", safeUsername)
     .maybeSingle();
 
@@ -433,55 +436,11 @@ export async function getPublicKeyById(keyId) {
   };
 }
 
-export async function uploadPublicKeyForUser({ user, profile, publicKey, keyId }) {
-  const now = new Date().toISOString();
-  const userId = authUserId(user);
-
-  if (profile?.activePublicKeyId && profile.activePublicKeyId !== keyId) {
-    const { error: revokeError } = await supabase
-      .from("user_keys")
-      .update({
-        is_active: false,
-        revoked_at: now,
-      })
-      .eq("key_id", profile.activePublicKeyId)
-      .eq("user_id", userId);
-
-    if (revokeError && !isNoRowsError(revokeError)) {
-      throw revokeError;
-    }
-  }
-
-  const { error: keyError } = await supabase
-    .from("user_keys")
-    .upsert(
-      {
-        key_id: keyId,
-        user_id: userId,
-        username: profile.username,
-        public_key: publicKey,
-        is_active: true,
-        revoked_at: null,
-        updated_at: now,
-      },
-      { onConflict: "key_id" }
-    );
-
-  if (keyError) {
-    throw keyError;
-  }
-
-  const { data, error } = await supabase
-    .from("profiles")
-    .update({
-      public_key: publicKey,
-      active_public_key_id: keyId,
-      has_public_key: true,
-      updated_at: now,
-    })
-    .eq("id", userId)
-    .select()
-    .single();
+export async function uploadPublicKeyForUser({ publicKey, keyId }) {
+  const { data, error } = await supabase.rpc("rotate_public_key", {
+    p_key_id: keyId,
+    p_public_key: publicKey,
+  });
 
   if (error) {
     throw error;
@@ -532,7 +491,7 @@ export async function savePrivateKeyBackup(userId, backup) {
       updated_at: now,
     })
     .eq("id", userId)
-    .select()
+    .select(PROFILE_FIELDS)
     .single();
 
   if (error) {

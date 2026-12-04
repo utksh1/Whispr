@@ -1,4 +1,6 @@
 const crypto = require("node:crypto");
+const fs = require("node:fs");
+const { checkServerIdentity } = require("node:tls");
 const { Pool } = require("pg");
 const { keyIdFor } = require("../utils/key-id");
 
@@ -615,19 +617,73 @@ class PostgresMessageRepository {
   }
 }
 
-function createPostgresRepositories(config) {
-  if (!config.databaseUrl) {
-    throw new Error(
-      "DATABASE_URL is required when STORAGE_DRIVER=postgres."
-    );
+function buildPostgresSslConfig(config) {
+  const ssl = {
+    rejectUnauthorized: true,
+  };
+
+  if (config.databaseCaCert) {
+    ssl.ca = fs.readFileSync(config.databaseCaCert, "utf8");
   }
 
-  const pool = new Pool({
-    connectionString: config.databaseUrl,
+  return ssl;
+}
+
+function buildPostgresPoolConfig(config) {
+  if (!config.databaseUrl) {
+    throw new Error("DATABASE_URL is required when STORAGE_DRIVER=postgres.");
+  }
+
+  let url;
+  let host;
+  let database;
+  let user;
+  let password;
+  try {
+    url = new URL(config.databaseUrl);
+    host = url.hostname.replace(/^\[|\]$/g, "");
+    database = decodeURIComponent(url.pathname.slice(1));
+    user = decodeURIComponent(url.username);
+    password = decodeURIComponent(url.password);
+    if (!["postgres:", "postgresql:"].includes(url.protocol) ||
+        !host || !/^[a-z0-9._:-]+$/i.test(host) ||
+        !database || url.hash || (url.port && Number(url.port) < 1)) {
+      throw new Error("invalid PostgreSQL URI");
+    }
+  } catch {
+    // Never expose a URL containing database credentials in startup errors.
+    throw new Error("DATABASE_URL must be a postgres:// or postgresql:// TCP URI with a host and database.");
+  }
+
+  const mode = url.searchParams.getAll("sslmode");
+  if (mode.length > 1 || (mode.length && !["require", "verify-full"].includes(mode[0]))) {
+    throw new Error("DATABASE_URL must not request weaker PostgreSQL TLS verification.");
+  }
+  for (const key of url.searchParams.keys()) {
+    if (!["sslmode", "application_name"].includes(key)) {
+      throw new Error("DATABASE_URL contains unsupported query options; configure a custom CA using DATABASE_CA_CERT.");
+    }
+  }
+
+  const ssl = buildPostgresSslConfig(config);
+  return {
+    host,
+    database,
+    user,
+    password,
+    ...(url.port ? { port: Number(url.port) } : {}),
+    ...(url.searchParams.has("application_name") ?
+      { application_name: url.searchParams.get("application_name") } : {}),
+    // Supply no connectionString: pg's URI parser could replace this SSL object.
     ssl: {
-      rejectUnauthorized: false,
+      ...ssl,
+      checkServerIdentity: (_hostname, certificate) => checkServerIdentity(host, certificate),
     },
-  });
+  };
+}
+
+function createPostgresRepositories(config) {
+  const pool = new Pool(buildPostgresPoolConfig(config));
 
   const schemaReady = ensureSchema(pool);
 
@@ -643,4 +699,6 @@ function createPostgresRepositories(config) {
 
 module.exports = {
   createPostgresRepositories,
+  buildPostgresSslConfig,
+  buildPostgresPoolConfig,
 };

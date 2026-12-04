@@ -176,8 +176,9 @@ export async function generateLocalIdentity(existingIdentity = null) {
   );
 }
 
-export async function hydrateStoredIdentity(storedIdentity) {
+export async function hydrateStoredIdentity(storedIdentity, { strict = false } = {}) {
   if (!storedIdentity?.publicKey || !storedIdentity?.privateKey) {
+    if (strict) throw new Error("invalid_stored_identity");
     return generateLocalIdentity();
   }
 
@@ -403,5 +404,5 @@ export async function decryptIdentityBackup(backup, password) {
     base64ToUint8Array(backup.ciphertext)
   );
 
-  return hydrateStoredIdentity(JSON.parse(new TextDecoder().decode(decrypted)));
+  return hydrateStoredIdentity(JSON.parse(new TextDecoder().decode(decrypted)), { strict: true });
 }
