@@ -84,3 +84,13 @@ Evolve toward a self-hosted modular backend hosting authenticated device directo
 Do not add a permanent server-side messages archive to the target architecture or advertise browser-independent identity verification without client key pinning.
 
 See [Architecture](../Docs/04_System_Architecture.md), [API](../Docs/09_API_Design.md), [Database](../Docs/08_Database_Design.md), [Roadmap](../Docs/10_Development_Roadmap.md).
+
+### Staged profile privacy release
+
+Before deploying profile grants, verify the repository's earlier Supabase migrations pass against both a clean disposable database and a representative upgrade fixture. Stage the following releases separately:
+
+1. Apply the additive `20261203155900_add_profile_public_key_compat.sql` only. This makes the existing `public_key` projection usable on baseline schemas while preserving existing populated values. Do not use a deployment that automatically applies the restrictive migration in this step.
+2. Deploy the client with explicit profile projections. Smoke test sign-in, discovery, profile creation/key publishing, backup flags, and profile change subscriptions. Verify email is sourced from the authenticated account, never from a browser-visible profile. Retire stale app bundles that select all profile columns before changing grants.
+3. Apply `20261203160000_restrict_profile_email_reads.sql`, then run `psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/supabase/tests/profile_privacy.sql` against the disposable target from the repo root. Confirm allowed directory reads and private-email denials as actual PostgREST roles in staging, and inspect profile realtime event payloads for absence of email if profile changes are published.
+
+Do not fall back to regranting browser email access as a routine deployment rollback. If the restrictive migration is already deployed, roll the app forward to the compatible projection instead of deploying a previous wildcard client.

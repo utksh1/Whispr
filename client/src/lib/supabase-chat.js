@@ -1,5 +1,9 @@
 import { supabase } from "./supabase";
 
+// Keep every profile read/return path compatible with the column grants.
+const PROFILE_FIELDS =
+  "id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at";
+
 function normalizeUsername(value) {
   return value.trim().toLowerCase().replace(/\s+/g, "-");
 }
@@ -179,7 +183,7 @@ async function createProfile(user, requestedUsername = "") {
         has_private_key_backup: false,
         updated_at: now,
       })
-      .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
+      .select(PROFILE_FIELDS)
       .single();
 
     if (!error) {
@@ -243,7 +247,7 @@ export function subscribeToSupabaseAuth(onChange) {
 export async function getProfile(userId) {
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
+    .select(PROFILE_FIELDS)
     .eq("id", userId)
     .maybeSingle();
 
@@ -385,7 +389,7 @@ export async function findUserByUsername(username) {
   const safeUsername = normalizeUsername(username);
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
+    .select(PROFILE_FIELDS)
     .eq("username_lower", safeUsername)
     .maybeSingle();
 
@@ -479,7 +483,7 @@ export async function uploadPublicKeyForUser({ user, profile, publicKey, keyId }
       updated_at: now,
     })
     .eq("id", userId)
-    .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
+    .select(PROFILE_FIELDS)
     .single();
 
   if (error) {
@@ -531,7 +535,7 @@ export async function savePrivateKeyBackup(userId, backup) {
       updated_at: now,
     })
     .eq("id", userId)
-    .select("id, username, username_lower, public_key, active_public_key_id, has_public_key, has_private_key_backup, updated_at")
+    .select(PROFILE_FIELDS)
     .single();
 
   if (error) {
