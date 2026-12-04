@@ -33,7 +33,9 @@ npm start
 
 Health: `curl http://localhost:4000/health`.
 
-**Warning:** `server/src/config.js` currently supplies a **predictable default `JWT_SECRET`** if unset; `server/.env.example` uses a placeholder secret. Demo mutation tools are disabled by default, their route is registered only when `ENABLE_DEMO_TOOLS=true`, and startup refuses that flag when `NODE_ENV=production`. When enabled, the Node entry point binds only to `127.0.0.1`; point the local client and Swagger UI there, and do not publish or proxy that listener. The OpenAPI document omits the tamper operation whenever it is disabled. Do **not** expose this server publicly until secrets are fail-closed and all production controls are reviewed.
+**JWT secret requirement:** the server now fails startup if `JWT_SECRET` is missing, shorter than 32 UTF-8 bytes, or an obvious low-diversity or example value. These checks are not an entropy guarantee. Generate a unique secret with `openssl rand -hex 32` and place it in the server environment. The example file intentionally leaves the value blank. On rotation, update the secret on all instances together; existing signed sessions will be invalid and users will need to sign in again. Never reuse a secret across environments.
+
+Demo mutation toolsare disabled by default, their route is registered only when `ENABLE_DEMO_TOOLS=true`, and startup refuses that flag when `NODE_ENV=production`. When enabled, the Node entry point binds only to `127.0.0.1`; point the local client and Swagger UI there, and do not publish or proxy that listener. The OpenAPI document omits the tamper operation whenever it is disabled. The demo is not a production deployment.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
 
