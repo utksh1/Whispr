@@ -37,7 +37,7 @@ function serializeDirectoryUser(user) {
  *       200:
  *         description: Public key updated.
  */
-function registerUserRoutes(app, { repositories }) {
+function registerUserRoutes(app, { repositories, userSearchLimit }) {
   app.put("/me/public-key", async (req, res, next) => {
     try {
       const input = validate(publicKeyUpdateSchema, req.body);
@@ -143,7 +143,7 @@ function registerUserRoutes(app, { repositories }) {
    *       200:
    *         description: List of matching users.
    */
-  app.get("/users", async (req, res, next) => {
+  app.get("/users", userSearchLimit.middleware, async (req, res, next) => {
     try {
       const query = typeof req.query.query === "string" ? req.query.query : "";
       const users = await repositories.users.searchUsers(query);

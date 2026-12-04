@@ -72,7 +72,7 @@ export function ChatWindow({
           <button
             type="button"
             onClick={onDeleteConversation}
-            disabled={!peer?.username || isDeletingConversation}
+            disabled={!peer?.username || isBusy || isDeletingConversation}
             className="text-outline cursor-pointer hover:text-red-600 transition-colors disabled:cursor-not-allowed disabled:opacity-40"
             aria-label="Delete conversation"
           >
@@ -148,7 +148,7 @@ export function ChatWindow({
           />
           <button 
             type="submit"
-            disabled={!messageDraft.trim() || isBusy || !canSend}
+            disabled={!messageDraft.trim() || isBusy || isDeletingConversation || !canSend}
             className="bg-primary hover:bg-primary-dim text-on-primary rounded-full w-10 h-10 flex items-center justify-center transition-colors shadow-[0_5px_15px_rgba(91,97,80,0.2)] disabled:opacity-50"
           >
             <Icon name="send" className="text-sm" />
