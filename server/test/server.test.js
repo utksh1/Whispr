@@ -4,6 +4,8 @@ const { once } = require("node:events");
 const { createServer } = require("../src/create-server");
 const { listenServer } = require("../index");
 
+process.env.JWT_SECRET = "test-only-whispr-jwt-secret-0123456789";
+
 function createApi(baseUrl) {
   async function api(path, options = {}) {
     const { headers, ...restOptions } = options;
