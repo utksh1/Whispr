@@ -2,7 +2,7 @@ const path = require("node:path");
 const swaggerJsdoc = require("swagger-jsdoc");
 
 function createSwaggerSpec(config) {
-  return swaggerJsdoc({
+  const spec = swaggerJsdoc({
     definition: {
       openapi: "3.0.0",
       info: {
@@ -16,11 +16,13 @@ function createSwaggerSpec(config) {
         { name: "Auth", description: "Registration, login, and authenticated user info" },
         { name: "Users", description: "Public key upload and user discovery" },
         { name: "Messages", description: "Encrypted conversation history and send flow" },
-        { name: "Demo", description: "Demo-only tamper controls" },
+        ...(config.enableDemoTools
+          ? [{ name: "Demo", description: "Demo-only tamper controls" }]
+          : []),
       ],
       servers: [
         {
-          url: `http://localhost:${config.port}`,
+          url: `http://${config.enableDemoTools ? "127.0.0.1" : "localhost"}:${config.port}`,
           description: "Development server",
         },
       ],
@@ -211,6 +213,12 @@ function createSwaggerSpec(config) {
       path.join(__dirname, "register-routes.js"),
     ],
   });
+
+  if (!config.enableDemoTools) {
+    delete spec.paths["/messages/{messageId}/tamper"];
+  }
+
+  return spec;
 }
 
 function setupSwagger(app, config) {

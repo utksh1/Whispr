@@ -31,7 +31,7 @@ npm start
 
 Health: `curl http://localhost:4000/health`.
 
-**Warning:** `server/src/config.js` currently supplies a **predictable default `JWT_SECRET`** if unset; `server/.env.example` uses a placeholder secret. Demo mutation tools are disabled by default, their route is registered only when `ENABLE_DEMO_TOOLS=true`, and startup refuses that flag when `NODE_ENV=production`. Do **not** expose this server publicly until secrets are fail-closed and all production controls are reviewed.
+**Warning:** `server/src/config.js` currently supplies a **predictable default `JWT_SECRET`** if unset; `server/.env.example` uses a placeholder secret. Demo mutation tools are disabled by default, their route is registered only when `ENABLE_DEMO_TOOLS=true`, and startup refuses that flag when `NODE_ENV=production`. When enabled, the Node entry point binds only to `127.0.0.1`; point the local client and Swagger UI there, and do not publish or proxy that listener. The OpenAPI document omits the tamper operation whenever it is disabled. Do **not** expose this server publicly until secrets are fail-closed and all production controls are reviewed.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
 
