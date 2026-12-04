@@ -31,7 +31,7 @@ npm start
 
 Health: `curl http://localhost:4000/health`.
 
-**JWT secret requirement:** the server now fails startup if `JWT_SECRET` is missing, blank, or set to the old development default. Generate a unique secret with `openssl rand -hex 32` and place it in the server environment. The example file intentionally leaves the value blank. Demo tools remain enabled in the example environment; disable them before exposing the demo server beyond a trusted local environment.
+**JWT secret requirement:** the server now fails startup if `JWT_SECRET` is missing, shorter than 32 UTF-8 bytes, or an obvious low-diversity or example value. These checks are not an entropy guarantee. Generate a unique secret with `openssl rand -hex 32` and place it in the server environment. The example file intentionally leaves the value blank. On rotation, update the secret on all instances together; existing signed sessions will be invalid and users will need to sign in again. Never reuse a secret across environments. Demo tools remain enabled in the example environment; disable them before exposing the demo server beyond a trusted local environment.
 
 Supported configuration includes `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `TOKEN_TTL_SECONDS`, `ENABLE_DEMO_TOOLS`, `STORAGE_DRIVER`, `STORAGE_PATH`, `DATABASE_URL` and `DISABLE_REALTIME`. Confirm exact behavior in `src/config.js`, not just the example file.
 

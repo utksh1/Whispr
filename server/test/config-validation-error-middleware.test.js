@@ -51,7 +51,7 @@ test("loadConfig applies defaults and normalizes values", async () => {
     {
       PORT: " 5050 ",
       CLIENT_ORIGIN: "https://a.com, https://b.com",
-      JWT_SECRET: "  secret  ",
+      JWT_SECRET: "  test-only-whispr-jwt-secret-0123456789  ",
       TOKEN_TTL_SECONDS: " 3600 ",
       ENABLE_DEMO_TOOLS: "true",
       STORAGE_DRIVER: " filesystem ",
@@ -62,7 +62,7 @@ test("loadConfig applies defaults and normalizes values", async () => {
     () => {
       const config = loadConfig();
       assert.equal(config.port, 5050);
-      assert.equal(config.jwtSecret, "secret");
+      assert.equal(config.jwtSecret, "test-only-whispr-jwt-secret-0123456789");
       assert.equal(config.tokenTtlSeconds, 3600);
       assert.equal(config.enableDemoTools, true);
       assert.equal(config.storageDriver, "filesystem");
@@ -148,4 +148,13 @@ test("authenticateSocket reads token from auth and handles missing token", () =>
     missingError = error;
   });
   assert.equal(missingError?.code, "missing_token");
+});
+
+
+test("loadConfig rejects short and obviously low-diversity signing secrets", async () => {
+  for (const invalid of ["short-secret", "a".repeat(64), "change-me-for-production-0123456789"]) {
+    await withEnv({ JWT_SECRET: invalid }, () => {
+      assert.throws(() => loadConfig(), /JWT_SECRET must be explicitly configured/);
+    });
+  }
 });
