@@ -11,6 +11,7 @@ class FileSystemRepositories {
     this.users = new InMemoryUserRepository();
     this.messages = new InMemoryMessageRepository();
     this.mutationPromise = Promise.resolve();
+    this.readyPromise = null;
 
     this.wrapMutation(this.users, ["createUser", "setPublicKey", "setPrivateKeyBackup"]);
     this.wrapMutation(this.messages, ["createMessage", "markTampered"]);
@@ -35,6 +36,7 @@ class FileSystemRepositories {
       const original = repository[method].bind(repository);
       repository[method] = (...args) => {
         const run = async () => {
+          await this.ready();
           const previousState = this.getState();
 
           try {
@@ -58,6 +60,7 @@ class FileSystemRepositories {
     for (const method of methods) {
       const original = repository[method].bind(repository);
       repository[method] = async (...args) => {
+        await this.ready();
         await this.mutationPromise;
         return original(...args);
       };
@@ -86,7 +89,16 @@ class FileSystemRepositories {
     }
   }
 
-  async ready() {
+  ready() {
+    // A filesystem instance owns its in-memory state after startup. Reloading
+    // here could replace it with a stale snapshot during another request.
+    if (!this.readyPromise) {
+      this.readyPromise = this.loadSnapshot();
+    }
+    return this.readyPromise;
+  }
+
+  async loadSnapshot() {
     await this.fs.mkdir(path.dirname(this.dataFilePath), { recursive: true });
 
     let content;
