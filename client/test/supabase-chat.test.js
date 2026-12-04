@@ -18,11 +18,13 @@ const channelMock = vi.fn(() => ({
   subscribe: subscribeMock,
 }));
 const fromMock = vi.fn();
+const rpcMock = vi.fn();
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(() => ({
     auth: authMock,
     from: fromMock,
+    rpc: rpcMock,
     channel: channelMock,
     removeChannel: removeChannelMock,
   })),
@@ -59,6 +61,7 @@ describe("supabase chat helpers", () => {
     authMock.signInWithOAuth.mockReset();
     authMock.signOut.mockReset();
     fromMock.mockReset();
+    rpcMock.mockReset();
     channelMock.mockClear();
     onMock.mockClear();
     subscribeMock.mockClear();
@@ -278,6 +281,34 @@ describe("supabase chat helpers", () => {
       },
     ]);
     expect(listBuilder.ilike).toHaveBeenCalledWith("username_lower", "pe%");
+  });
+
+  it("rotates public keys through the atomic database RPC", async () => {
+    rpcMock.mockResolvedValueOnce({
+      data: {
+        id: "user-1",
+        username: "alice",
+        username_lower: "alice",
+        public_key: "new-public-key",
+        active_public_key_id: "key-2",
+        has_public_key: true,
+        has_private_key_backup: false,
+        updated_at: "2026-04-18T00:00:00.000Z",
+      },
+      error: null,
+    });
+
+    const { uploadPublicKeyForUser } = await import("../src/lib/supabase-chat");
+    const profile = await uploadPublicKeyForUser({
+      publicKey: "new-public-key",
+      keyId: "key-2",
+    });
+
+    expect(rpcMock).toHaveBeenCalledWith("rotate_public_key", {
+      p_key_id: "key-2",
+      p_public_key: "new-public-key",
+    });
+    expect(profile.activePublicKeyId).toBe("key-2");
   });
 
   it("creates and lists encrypted messages", async () => {

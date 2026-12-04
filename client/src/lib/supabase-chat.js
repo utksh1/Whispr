@@ -436,55 +436,11 @@ export async function getPublicKeyById(keyId) {
   };
 }
 
-export async function uploadPublicKeyForUser({ user, profile, publicKey, keyId }) {
-  const now = new Date().toISOString();
-  const userId = authUserId(user);
-
-  if (profile?.activePublicKeyId && profile.activePublicKeyId !== keyId) {
-    const { error: revokeError } = await supabase
-      .from("user_keys")
-      .update({
-        is_active: false,
-        revoked_at: now,
-      })
-      .eq("key_id", profile.activePublicKeyId)
-      .eq("user_id", userId);
-
-    if (revokeError && !isNoRowsError(revokeError)) {
-      throw revokeError;
-    }
-  }
-
-  const { error: keyError } = await supabase
-    .from("user_keys")
-    .upsert(
-      {
-        key_id: keyId,
-        user_id: userId,
-        username: profile.username,
-        public_key: publicKey,
-        is_active: true,
-        revoked_at: null,
-        updated_at: now,
-      },
-      { onConflict: "key_id" }
-    );
-
-  if (keyError) {
-    throw keyError;
-  }
-
-  const { data, error } = await supabase
-    .from("profiles")
-    .update({
-      public_key: publicKey,
-      active_public_key_id: keyId,
-      has_public_key: true,
-      updated_at: now,
-    })
-    .eq("id", userId)
-    .select(PROFILE_FIELDS)
-    .single();
+export async function uploadPublicKeyForUser({ publicKey, keyId }) {
+  const { data, error } = await supabase.rpc("rotate_public_key", {
+    p_key_id: keyId,
+    p_public_key: publicKey,
+  });
 
   if (error) {
     throw error;
