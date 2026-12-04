@@ -1,0 +1,44 @@
+name: Browser identity storage
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/identity-browser.yml'
+      - 'client/src/lib/storage.js'
+      - 'client/src/lib/device-identity.js'
+      - 'client/src/lib/crypto.js'
+      - 'client/browser-tests/**'
+      - 'client/package*.json'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/identity-browser.yml'
+      - 'client/src/lib/storage.js'
+      - 'client/src/lib/device-identity.js'
+      - 'client/src/lib/crypto.js'
+      - 'client/browser-tests/**'
+      - 'client/package*.json'
+
+permissions:
+  contents: read
+
+jobs:
+  storage:
+    name: Chromium identity storage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps chromium --only-shell
+      - run: npm run test:browser

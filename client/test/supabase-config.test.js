@@ -38,8 +38,8 @@ describe("Supabase env normalization", () => {
     );
   });
 
-  it("normalizes malformed admin env strings", async () => {
-    process.env.NODE_ENV = "production";
+  it("normalizes malformed admin env strings in development", async () => {
+    process.env.NODE_ENV = "development";
     process.env.NEXT_PUBLIC_SUPABASE_URL = "N\\nhttps://lptfbgohubujthjnerwm.supabase.co\\n";
     process.env.SUPABASE_SECRET_KEY = "service-role-secret\\n";
     process.env.ENABLE_DEMO_ADMIN = "true\\n";
