@@ -27,10 +27,24 @@ export const readReadiness = `
     WHERE nspname = 'whispr_app'
       AND pg_catalog.has_schema_privilege(oid, 'USAGE')
   ) AS schema_usable,
-  COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('whispr_app.accounts'), 'SELECT'), false)
-    AND COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('whispr_app.auth_flows'), 'SELECT'), false)
-    AND COALESCE(pg_catalog.has_table_privilege(pg_catalog.to_regclass('whispr_app.sessions'), 'SELECT'), false)
-    AS auth_tables_usable,
+  NOT EXISTS (
+    SELECT 1 FROM (VALUES
+      ('whispr_app.accounts', 'SELECT'),
+      ('whispr_app.accounts', 'INSERT'),
+      ('whispr_app.auth_flows', 'SELECT'),
+      ('whispr_app.auth_flows', 'INSERT'),
+      ('whispr_app.auth_flows', 'DELETE'),
+      ('whispr_app.sessions', 'SELECT'),
+      ('whispr_app.sessions', 'INSERT'),
+      ('whispr_app.sessions', 'DELETE')
+    ) AS required(table_name, privilege_name)
+    WHERE NOT COALESCE(pg_catalog.has_table_privilege(
+      pg_catalog.to_regclass(required.table_name), required.privilege_name
+    ), false)
+  )
+    AND COALESCE(pg_catalog.has_column_privilege(
+      pg_catalog.to_regclass('whispr_app.sessions'), 'revoked_at', 'UPDATE'
+    ), false) AS auth_tables_usable,
   COALESCE((
     SELECT json_agg(history ORDER BY history.version) FROM (${readHistory}) AS history
   ), '[]'::json) AS history

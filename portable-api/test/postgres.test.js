@@ -57,10 +57,28 @@ test('disposable Postgres: process health, repeat and concurrent migrations, rol
     await admin.query('GRANT USAGE ON SCHEMA whispr_app TO whispr_runtime');
     assert.equal((await request('/readyz')).status, 200);
 
-    await admin.query('REVOKE SELECT ON whispr_app.sessions FROM whispr_runtime');
-    assert.equal((await request('/readyz')).status, 503);
-    await admin.query('GRANT SELECT ON whispr_app.sessions TO whispr_runtime');
-    assert.equal((await request('/readyz')).status, 200);
+    // Lose one grant at a time so an OR check cannot pass this regression.
+    const requiredAuthGrants = [
+      ['accounts', 'SELECT'],
+      ['accounts', 'INSERT'],
+      ['auth_flows', 'SELECT'],
+      ['auth_flows', 'INSERT'],
+      ['auth_flows', 'DELETE'],
+      ['sessions', 'SELECT'],
+      ['sessions', 'INSERT'],
+      ['sessions', 'DELETE'],
+      ['sessions', 'UPDATE (revoked_at)'],
+    ];
+    for (const [table, privilege] of requiredAuthGrants) {
+      await admin.query(`REVOKE ${privilege} ON whispr_app.${table} FROM whispr_runtime`);
+      try {
+        assert.equal((await request('/readyz')).status, 503, `missing ${table} ${privilege}`);
+        assert.equal((await request('/livez')).status, 200);
+      } finally {
+        await admin.query(`GRANT ${privilege} ON whispr_app.${table} TO whispr_runtime`);
+      }
+      assert.equal((await request('/readyz')).status, 200, `restored ${table} ${privilege}`);
+    }
 
     const pool = new pg.Pool(databaseConfig(env, 'runtime'));
     t.after(() => pool.end());
