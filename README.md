@@ -4,29 +4,30 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-> **Status:** under active development and **not production-ready**. The API is implemented and tested. The browser client is being rebuilt on it. No independent security review has been done.
+> **Status:** under active development and **not production-ready**. The browser client and API are implemented and tested together against PostgreSQL with a local OIDC provider. Live Google staging verification and independent security review are pending.
 
 ## How it works
 
 ```
  Browser (Next.js)                         Whispr API (Node.js)                 PostgreSQL
  ─────────────────                         ────────────────────                 ──────────
- keys (non-extractable)    ──HTTPS──▶      auth · profiles · devices    ──▶     accounts, devices,
- local history, outbox                     mailbox · realtime · sweeper          prekeys, pending
- HPKE seal / open          ◀──WSS hints──  (one process, N replicas)     ◀──     ciphertext only
+ device keys               ──HTTPS──▶      auth · profiles · devices    ──▶     accounts, devices,
+ IndexedDB history, outbox                 mailbox · realtime · sweeper          prekeys, receipts,
+ HPKE seal / open          ◀──WSS hints──  (one process, N replicas)     ◀──     pending ciphertext
                                                     ▲  LISTEN/NOTIFY
                            Google OIDC ─────────────┘
 ```
 
-* **Sign-in and identity are separate.** Google proves that someone controls an account. An **account identity key** certifies each device, and contacts pin that key, show safety numbers and warn when it changes. Signing in again cannot replace an established identity.
+* **Sign-in and identity are separate.** Google proves that someone controls an account. An **account identity key** certifies each device, and contacts pin that key, show safety numbers and warn when it changes. Signing in again preserves the established identity. An explicit reset revokes the old devices and changes the identity contacts see.
 * **Encryption:** every message is sealed separately to each recipient device with **HPKE** (RFC 9180, P-256/AES-256-GCM) under that device's signed, rotating prekey. The sender's device signs each envelope.
 * **Pending-only mailbox:**
-  * The server stores a message only until the recipient device acknowledges it after saving it locally.
+  * The server retains each device’s pending ciphertext until that device acknowledges a local save. Delivery receipts are tracked separately.
   * Unacknowledged mail expires after 14 days.
   * Sends are idempotent.
   * The server rejects a send whose list of recipient devices is stale, so no device is silently skipped.
 * **Realtime is a hint.** Socket.IO only says "check your mailbox", so a missed hint loses nothing. PostgreSQL `NOTIFY` fans hints out across replicas, so there is no Redis.
-* **The server never has plaintext or private keys.** It still sees metadata: who messages whom, when, and how big the messages are.
+* **The server handles ciphertext and public keys.** It also sees routing metadata such as account IDs, timing and envelope sizes.
+* **Pairing and recovery.** Pairing authorizes a new browser. An encrypted recovery file and its separate key can restore the existing account identity. Conversation history stays on its original browser.
 
 The full design, threat model and protocol are in [Docs/SYSTEM_DESIGN.md](./Docs/SYSTEM_DESIGN.md).
 
@@ -34,14 +35,14 @@ The full design, threat model and protocol are in [Docs/SYSTEM_DESIGN.md](./Docs
 
 | Area | State |
 |---|---|
-| API: accounts, directory, devices (first, pairing, reset, revocation), prekeys, mailbox, receipts, realtime, expiry | **Done**, with integration tests against real PostgreSQL |
-| Shared protocol modules (canonical signing, HPKE envelopes, safety numbers) | **Done**; client and server run the same test vectors |
+| API: accounts, directory, devices (enrollment, pairing, recovery, reset, revocation), prekeys, mailbox, receipts, realtime, expiry | **Done**, with integration tests against real PostgreSQL |
+| Shared protocol modules (canonical signing, HPKE envelopes, safety numbers) | **Done**, with shared signing vectors and HPKE envelope tests |
 | Load baseline and alert thresholds | **Done** for a single host: [SCALABILITY_BASELINE.md](./Docs/SCALABILITY_BASELINE.md) |
 | CI and reference deployment (Caddy, TLS-only Postgres, backups) | **Done**: [deploy/](./deploy/README.md) |
-| Browser client on the new API | **In progress** (`client/`) |
+| Browser client on the new API | **Implemented**, including sign-in, device setup and pairing, messaging with offline queuing, encrypted local history, unread counts, safety numbers, contacts, activity, settings, recovery and archive import. Covered by a browser integration test. |
 | Per-message forward secrecy (ratchet) | **Not yet**: prekey rotation gives only coarse forward secrecy ([#5](https://github.com/utksh1/Whispr/issues/5)) |
 | Attachments, groups, native apps | Not started |
-| Legacy Supabase data | Removed from code; the hosted project is untouched until decommissioning is approved ([runbook](./Docs/LEGACY_SUPABASE_DECOMMISSION.md)) |
+| Legacy Supabase data | Supported exports can be imported as read-only local archives ([client guide](./client/README.md)). Hosted decommissioning is a separate step ([runbook](./Docs/LEGACY_SUPABASE_DECOMMISSION.md)). |
 
 ## Repository
 
@@ -61,7 +62,7 @@ You need Node.js 24 and Docker. These commands use a throwaway Postgres and a lo
 cd api && npm ci && npm run dev:mock-oidc
 
 # Terminal 2: API on a throwaway Postgres container (deleted on exit)
-cd api && OIDC_ISSUER=http://127.0.0.1:9090 GOOGLE_CLIENT_ID=whispr-local GOOGLE_CLIENT_SECRET=whispr-local-secret \
+cd api && NODE_ENV=development HOST=127.0.0.1 PORT=8080 OIDC_ISSUER=http://127.0.0.1:9090 GOOGLE_CLIENT_ID=whispr-local GOOGLE_CLIENT_SECRET=whispr-local-secret \
   WHISPR_API_ORIGIN=http://127.0.0.1:8080 WHISPR_WEB_ORIGIN=http://127.0.0.1:3000 \
   scripts/with-test-db.sh sh -c 'node src/migrate.js && exec node src/server.js'
 
@@ -69,7 +70,7 @@ cd api && OIDC_ISSUER=http://127.0.0.1:9090 GOOGLE_CLIENT_ID=whispr-local GOOGLE
 cd client && npm ci && NEXT_PUBLIC_WHISPR_API_ORIGIN=http://127.0.0.1:8080 npm run dev -- --hostname 127.0.0.1
 ```
 
-Open `http://127.0.0.1:3000`. To simulate two users, use two browser profiles. API settings are listed in [api/README.md](./api/README.md), and client details are in [client/README.md](./client/README.md).
+Open [Whispr](http://127.0.0.1:3000/app), click **Continue with Google**, and enter a test name such as `alice` in the local provider's **Subject** field. To simulate two users, use two browser profiles. API settings are listed in [api/README.md](./api/README.md), and client details are in [client/README.md](./client/README.md).
 
 ## Tests
 
@@ -79,13 +80,14 @@ Open `http://127.0.0.1:3000`. To simulate two users, use two browser profiles. A
 | `npm run test:integration` (`api/`) | Devices, pairing, messaging, revocation, isolation, expiry, sockets and CSRF on a throwaway Postgres |
 | `npm run test:db` (`api/`) | Migrations, role separation and readiness grants |
 | `scripts/with-test-db.sh node load/run.js --users 200` (`api/`) | Load baseline; fails on any lost or unacknowledged message |
-| `npm test`, `npm run lint`, `npm run build` (`client/`) | Web client |
+| `npm test`, `npm run lint`, `npm run build` (`client/`) | Client unit tests, lint and production build |
+| `WHISPR_BROWSER_DB=1 sh scripts/with-test-db.sh node --test ../client/browser-tests/messaging.browser.cjs` (`api/`) | Chromium end-to-end tests against the real API and disposable PostgreSQL using a local OIDC provider |
 
-CI (`.github/workflows/`) runs all of these, plus a container smoke test and the full reference deployment behind HTTPS.
+Install Chromium with `npx playwright install chromium` in `client/` before running the browser test. CI also runs a smaller load regression, a container smoke test and the reference deployment behind HTTPS.
 
 ## Deploying
 
-[deploy/README.md](./deploy/README.md) covers the whole process: DNS, the Google OAuth client, secrets, Caddy (HTTPS/WSS), TLS-only PostgreSQL, health probes, log redaction, upgrades and rollback, and backup and restore. The client can stay on Vercel or be served from the same host.
+[deploy/README.md](./deploy/README.md) covers the whole process: DNS, the Google OAuth client, secrets, Caddy (HTTPS/WSS), TLS-only PostgreSQL, health probes, log redaction, upgrades and rollback, and backup and restore. The client can run on Vercel or on the same host with the Compose `web` profile. Use same-site HTTPS origins for the client and API so the browser can send the session cookie.
 
 ## Documentation
 

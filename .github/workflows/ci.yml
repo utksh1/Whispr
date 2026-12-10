@@ -31,7 +31,36 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm test
+
+  client-e2e:
+    name: Client end-to-end (browser, API, PostgreSQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      WHISPR_BROWSER_DB: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            client/package-lock.json
+      - run: npm ci
+        working-directory: api
+      - run: npm ci
+        working-directory: client
+      - run: npx playwright install --with-deps chromium
+        working-directory: client
+      - name: Run the browser flow against a throwaway PostgreSQL
+        working-directory: api
+        run: sh scripts/with-test-db.sh node --test ../client/browser-tests/messaging.browser.cjs
 
   client-build:
     name: Client production build
