@@ -1,0 +1,9 @@
+[
+  { "input": { "b": 1, "a": "x" }, "canonical": "{\"a\":\"x\",\"b\":1}" },
+  { "input": { "t": "whispr.prekey.v1", "z": { "y": true, "x": -5 }, "a": "é\"\\\n" },
+    "canonical": "{\"a\":\"é\\\"\\\\\\n\",\"t\":\"whispr.prekey.v1\",\"z\":{\"x\":-5,\"y\":true}}" },
+  { "input": {}, "canonical": "{}" },
+  { "input": { "n": 1.5 }, "error": "non_integer_number" },
+  { "input": { "n": null }, "error": "unsupported_canonical_value" },
+  { "input": { "n": [1] }, "error": "unsupported_canonical_value" }
+]
