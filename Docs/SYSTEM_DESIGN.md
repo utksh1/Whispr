@@ -11,7 +11,7 @@ Whispr is a browser messenger in which:
 3. **Identity is verifiable.** Signing in with Google proves control of a Google account, not ownership of a messaging key. Each account has an identity key whose fingerprint users can compare (safety numbers), and key changes are blocking events.
 4. **The backend is ordinary infrastructure.** It is a Node.js container and a PostgreSQL database. There is no Supabase, Firebase, managed realtime service or mandatory cache, and any host that runs a container with long-lived HTTP connections works.
 
-Non-goals for this version: group chats, attachments, message search on the server, history sync to a new device, native apps, and multi-region deployment.
+Not built yet: group chats, attachments, voice and video calls, native apps, and multi-region deployment (see §13). Server-side message search stays out of scope, because the server never holds plaintext.
 
 ## 2. Components
 
@@ -98,7 +98,7 @@ stateDiagram-v2
 ```
 
 * **First device:** generates the AIK, DSK and prekey, self-certifies with the AIK, and becomes `active`. The server sets the profile's `identity_key`.
-* **Pairing (preferred for additional devices):** the new device registers as `pending` with its DSK and prekey and shows a 16-digit **pairing code** derived from its DSK fingerprint. On an active device the user compares the code and approves. The approver signs a device certificate with the AIK and sends the AIK private key HPKE-sealed to the new device's prekey inside a signed `whispr.pairing.v1` transfer. The new device verifies that the transfer decrypts to the AIK matching the account's published identity key. No history is transferred (non-goal).
+* **Pairing (preferred for additional devices):** the new device registers as `pending` with its DSK and prekey and shows a 16-digit **pairing code** derived from its DSK fingerprint. On an active device the user compares the code and approves. The approver signs a device certificate with the AIK and sends the AIK private key HPKE-sealed to the new device's prekey inside a signed `whispr.pairing.v1` transfer. The new device verifies that the transfer decrypts to the AIK matching the account's published identity key. By default the approver then copies its message history to the new device (§8.2).
 * **Reset identity (lost every device):** the account owner, authenticated only by Google, can create a new AIK. The server revokes every other device and increments `identity_version`. Contacts see a blocking "identity changed" warning. This is deliberate: account sign-in alone must never be able to silently impersonate a verified identity.
 * **Recovery:** a signed-in user can enroll a new device by presenting a certificate under the existing identity key. The encrypted recovery file and its separately saved random key recover that signing key. Recovery leaves the identity version and existing devices in place.
 * **Revocation:** an active device revokes any device on its own account, including itself. The server marks it `revoked`, revokes every session bound to it, deletes its pending envelopes (their deliveries become `expired`), disconnects its sockets on every replica (via NOTIFY), and removes it from key-directory responses.
@@ -160,6 +160,8 @@ erDiagram
   devices ||--o| device_pairings : "pending transfer"
   devices ||--o{ deliveries : "recipient / sender"
   deliveries ||--o| pending_envelopes : "ciphertext while pending"
+  devices ||--o| push_subscriptions : "wake-up endpoint"
+  devices ||--o{ history_parts : "history copy in transit"
 ```
 
 | Table | Purpose | Retention |
@@ -172,6 +174,8 @@ erDiagram
 | `device_pairings` | One sealed pairing transfer for a pending device | Until confirmed, or 1 hour |
 | `deliveries` | `(message_id, recipient_device)` idempotency key, sender device, `pending/delivered/expired` | Pending until ACK or 14 days; terminal rows 7 days |
 | `pending_envelopes` | Signed ciphertext for one recipient device | Deleted at ACK, expiry or revocation |
+| `history_parts` | Signed, HPKE-sealed parts of a history copy from one own device to another | Until the target merges it, revocation, or 7 days |
+| `push_subscriptions` | One browser push endpoint URL per device (no keys, no content) | Until alerts are turned off, sign-out, revocation or the push service reports it gone |
 
 There is **no** server table of conversations or messages. One-to-one membership is the pair named in a send request. Group chat (planned) will add an explicit membership table.
 
@@ -198,6 +202,10 @@ All bodies are JSON (request bodies are capped at 256 KiB) and every response se
 | `GET /v1/mailbox?after=&limit=` | Active device | Oldest pending envelopes for this device |
 | `POST /v1/mailbox/ack` | Active device | Acknowledge after local commit; deletes ciphertext |
 | `POST /v1/deliveries/query` | Active device | Delivery state of the sender's own messages |
+| `POST /v1/devices/:id/history` | Active device | Upload one sealed part of a history copy for another own active device (§8.2) |
+| `GET /v1/devices/self/history` · `GET` / `DELETE /v1/devices/self/history/:transfer` | Active device | List, fetch and delete history copies addressed to this device |
+| `GET /v1/push` | Signed in | Whether background alerts are on, and the server's VAPID public key |
+| `PUT` / `DELETE /v1/devices/self/push` | Active / bound device | Register or remove this device's push endpoint (§8.1) |
 | `GET /livez`, `GET /readyz` | Orchestrator | Liveness; readiness (database, grants, migration checksums) |
 
 **Realtime:** Socket.IO at `/socket.io`. The handshake must present the session cookie of an active device and an allowed `Origin`. The server emits only `mailbox` (no payload) and `revoked`. Clients never trust an event for content; they treat it as a hint to fetch.
@@ -229,6 +237,42 @@ sequenceDiagram
 * **Missed notifications are harmless:** the client sweeps the mailbox on start, on every socket (re)connect, after every hint and every 60 seconds. A sweep always starts from the oldest pending row, because acknowledged rows are deleted, so a late-committing row cannot be skipped permanently.
 * **Expiry:** after 14 days an undelivered envelope is deleted and its delivery becomes `expired`. The sender shows *not delivered*, never *delivered*.
 * **Delivery states (sender UI):** `local_queued`, then `accepted`, then `delivered` (any recipient-account device acknowledged), or `expired` / `failed`.
+
+### 8.1 Background push (Web Push)
+
+Socket hints reach only open tabs. To alert a user whose browser has Whispr closed, the API sends an **empty** Web Push message (RFC 8030, VAPID per RFC 8292). Push is optional and is on only when `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` are set.
+
+* **Subscribing:** when the user turns on alerts, the browser registers `public/sw.js`, subscribes with the server's VAPID public key and sends only the endpoint URL (`PUT /v1/devices/self/push`). The payload-encryption keys are never sent, because there is no payload. Each visit re-sends the endpoint, which repairs rotated subscriptions. Turning alerts off, signing out or revoking the device deletes the subscription.
+* **When a push is sent:** `POST /v1/messages` sets `deliveries.push_at = now() + 8 s` for the peer's devices, but never for the sender's own devices. ACK, expiry and revocation clear it. A dispatcher on every replica claims due rows with `FOR UPDATE SKIP LOCKED` every 4 seconds and pushes each affected device once. A device that is online acknowledges within the delay, so it is never pushed, and several unread messages produce a single push.
+* **What leaves the server:** a POST with no body to the browser vendor's push service (Google, Mozilla, Apple or Microsoft). The service learns only that this subscription got a wake-up at that time. The service worker shows a generic “You have new messages” alert. Sender names appear only in alerts raised by an open tab, and message text never appears in any alert.
+* **SSRF guard:** endpoints must be `https` on a known push service host, with no port or credentials, and the dispatcher does not follow redirects.
+* **Delivery:** pushes are best effort and at most once per delivery. A failed push only delays the alert, because the mailbox still holds the message. A `403`, `404` or `410` answer deletes the subscription.
+
+### 8.2 History copy between own devices
+
+The mailbox carries only messages sent after a device joins. To give a newly paired device the conversations from before, an existing device copies its local history to it. The copy goes from device to device, encrypted, and the server relays only ciphertext.
+
+* **When:** approving a pending device copies history by default (the user can untick it). **Security → Copy history to …** sends a fresh copy to any other active device later.
+* **What:** messages, contacts (with their pinned identity keys and verification), read markers, deletion tombstones and imported archives. Each record is rebuilt from whitelisted fields on export and again on import. Outgoing messages arrive as sent, delivered or expired, never as queued, so the new device never re-sends them. Ones the sender had not sent yet show as "Waiting to send on another device" or "Not sent from another device", until that device's own self-sync envelope for the same message confirms them. The snapshot carries its export time.
+* **How:**
+  1. The sender gzips the snapshot (`CompressionStream`) and splits it into 128 KiB parts.
+  2. It seals each part with HPKE to the target's current signed prekey, after verifying the target's certificate under the account identity key.
+  3. It signs `{header, enc, ct}` with its device key. The header (`whispr.history.v1`) names the account, the target, the sender, the transfer, the index and count, and the prekey. It is authenticated as AEAD data.
+* **Server:**
+  * Accepts parts only from an active device, only for another active device of the same account.
+  * Holds at most 256 parts per transfer and three open transfers per target. A new transfer from a sender replaces that sender's earlier ones to the same target, so an abandoned copy never blocks the next one. A target that is still busy gets `429 history_target_busy`, which the sender reports instead of retrying.
+  * Drops incomplete transfers after 24 hours without a new part.
+  * Is idempotent on `(target, transfer, index)`.
+  * Sends the target a hint once a transfer is complete. The first mailbox page then carries `history: true`, so idle devices make no extra request.
+  * Deletes parts when the target discards them, after 7 days, or when either device is revoked.
+* **Target:**
+  1. Merges only a complete transfer.
+  2. Verifies the sender's certificate under the pinned account identity key, and verifies each signature, index and count.
+  3. Decompresses the transfer, refusing more than 64 MiB (the sender refuses to export more). It refuses a snapshot exported more than 8 days ago or dated in the future, and a transfer ID it has merged before. Old snapshots therefore cannot be replayed to bring back messages whose tombstones (kept 21 days) have expired.
+  4. Imports a contact it does not know only if the contact's identity key and version still match the live directory, so a copied pin can neither lock a contact out nor vouch for a retired key.
+  5. Merges without overwriting: existing messages and contacts win, tombstoned messages stay deleted, and read markers only move forward. A contact pinned to a different identity key on the target is left alone. Copied messages raise no new-message alert.
+  6. Deletes the transfer from the server. A transfer that fails verification is discarded. Network or storage errors leave it for the next sync. A history failure never blocks the mailbox sweep or the outbox.
+* **Trust:** history is accepted only from devices certified by the account identity key, so it carries that device's word for past messages, including incoming ones it could have invented. This is the same trust an account already places in its own devices, which can read and send everything.
 
 ## 9. Client architecture
 
@@ -290,8 +334,7 @@ The web app and the API live on **split hosts**, for example `app.example.com` a
 ## 13. Planned extensions (not implemented)
 
 * Backup and restore of conversation history. Identity recovery files cover the account identity key.
-* History transfer during pairing.
 * Group conversations (membership table plus a reviewed group protocol such as MLS).
 * A reviewed Double Ratchet once a maintained browser implementation exists (#5).
-* Encrypted attachments on S3-compatible storage.
-* Push notifications (Web Push) that carry no content.
+* Encrypted attachments with client-side image compression on S3-compatible storage.
+* One-to-one voice and video calls (WebRTC, signalled over the existing channel, with a self-hosted TURN relay).

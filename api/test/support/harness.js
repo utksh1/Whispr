@@ -29,7 +29,7 @@ export async function migrate() {
   await execFile(process.execPath, ['src/migrate.js'], { cwd: API_DIR, env: process.env });
 }
 
-export async function startHarness(t, { sweep = false } = {}) {
+export async function startHarness(t, { sweep = false, push = null } = {}) {
   await migrate();
   const runtime = databaseConfig(process.env, 'runtime');
   const pool = new pg.Pool({ ...runtime, max: 20 });
@@ -38,7 +38,7 @@ export async function startHarness(t, { sweep = false } = {}) {
   const settings = authConfig({ GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test',
     WHISPR_API_ORIGIN: 'http://localhost:8080', WHISPR_WEB_ORIGIN: WEB_ORIGIN });
   const app = createApp({ pool, settings, provider: stubProvider, expectedMigrations: await migrations(),
-    listenConfig: runtime, log: logger({ write: () => {} }), sweep });
+    listenConfig: runtime, log: logger({ write: () => {} }), sweep, push });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const base = 'http://127.0.0.1:' + app.server.address().port;

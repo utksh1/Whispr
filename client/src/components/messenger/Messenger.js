@@ -10,7 +10,9 @@ import { rotatePrekey } from "@/lib/whispr/device";
 import {
   deleteConversation, loadContact, markRead, queueMessage, retryMessage, sweepMailbox, syncOutbox, updateTrust, UUID,
 } from "@/lib/whispr/messenger";
-import { notifyNewMessages } from "@/lib/whispr/preferences";
+import { notificationState, notifyNewMessages } from "@/lib/whispr/preferences";
+import { receiveHistory } from "@/lib/whispr/history";
+import { enablePush } from "@/lib/whispr/push";
 import { withAccountLock } from "@/lib/whispr/vault";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
@@ -41,6 +43,31 @@ function useUnreadTitle(total) {
   }, [total]);
 }
 
+const HISTORY_FAILED = "Could not copy history from your other device yet. Sync will try again.";
+
+/** Merges waiting history copies; a failure here never stops messaging, only reports itself. */
+async function takeHistory(vault, account, local, keys) {
+  try {
+    return historyStatus(await receiveHistory(vault, account, local, keys));
+  } catch (historyError) {
+    if (historyError.status === 401 || historyError.status === 403) throw historyError;
+    return HISTORY_FAILED;
+  }
+}
+
+function historyStatus({ messages, discarded }) {
+  if (discarded) return "A history copy from another device failed verification and was discarded.";
+  if (!messages) return "History from your other device is up to date.";
+  return `Copied ${messages} ${messages === 1 ? "message" : "messages"} from your other device.`;
+}
+
+/** Re-registers this browser for background alerts once per visit when the user has alerts on. */
+function useBackgroundAlerts() {
+  useEffect(() => {
+    if (notificationState() === "on") enablePush();
+  }, []);
+}
+
 function ConnectionBadge({ connection }) {
   return <span className={`connection-badge is-${connection}`} role="status">
     <span aria-hidden="true" />{CONNECTION_TEXT[connection]}
@@ -55,6 +82,7 @@ export function Messenger({ data, refresh, state }) {
   const peer = UUID.test(requested) && requested !== account ? requested : null;
   const router = useRouter();
   const visible = usePageVisible();
+  useBackgroundAlerts();
   const seenIncoming = useRef(null);
   const reloadSeq = useRef(0);
   const focusTarget = useRef({ list: null, thread: null });
@@ -82,7 +110,9 @@ export function Messenger({ data, refresh, state }) {
     const incoming = sorted.filter(message => message.direction === "in");
     if (seenIncoming.current) {
       const nameOf = id => contacts.find(contact => contact.accountId === id)?.displayName || "a contact";
-      notifyNewMessages(incoming.filter(message => !seenIncoming.current.has(message.id)).map(message => nameOf(message.peer)));
+      // Messages copied from another device are old news there; they raise no alert here.
+      notifyNewMessages(incoming.filter(message => !message.imported && !seenIncoming.current.has(message.id))
+        .map(message => nameOf(message.peer)));
     }
     seenIncoming.current = new Set(incoming.map(message => message.id));
     setSnapshot({ messages: sorted, contacts, archives, reads });
@@ -102,9 +132,10 @@ export function Messenger({ data, refresh, state }) {
     try {
       await inSession(async () => {
         const keys = await rotatePrekey(vault, account, local);
-        const skipped = await sweepMailbox(vault, account, local, keys);
+        const { skipped, history } = await sweepMailbox(vault, account, local, keys);
         await syncOutbox(vault, account, local, keys);
-        setStatus(skipped ? "Some messages could not be verified. They remain in the mailbox." : "");
+        const copied = history ? await takeHistory(vault, account, local, keys) : "";
+        setStatus(skipped ? "Some messages could not be verified. They remain in the mailbox." : copied);
       });
     } catch (syncError) {
       if (syncError.status === 401 || syncError.status === 403) await refresh();

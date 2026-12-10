@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { signOut } from "@/lib/whispr/api";
+import { signOutOfBrowser } from "@/lib/whispr/push";
 import { BottomNavBar } from "./BottomNavBar";
 import { TopAppBar } from "./TopAppBar";
 
@@ -12,7 +12,7 @@ export function WorkspaceFrame({ children, wide = false }) {
   async function handleLogout() {
     setLogoutError("");
     try {
-      await signOut();
+      await signOutOfBrowser();
       window.location.replace("/app");
     } catch {
       setLogoutError("Could not sign out. Check your connection and try again.");

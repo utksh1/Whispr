@@ -15,8 +15,8 @@ The Next.js client supports Google sign-in, device enrollment and pairing, conta
 | `/app` | Sign-in, profile setup, device setup, then Messages: conversation list with previews and unread counts, day-grouped thread, safety-number check, Enter-to-send composer, delete-from-this-browser. On phones the list and thread are separate views. |
 | `/app/contacts` | Directory search by handle, plus contacts saved on this browser with their verification state. |
 | `/app/notifications` | Activity: devices waiting for approval, unsent messages, unread conversations, and a reminder if no recovery file was saved from this browser. |
-| `/app/settings` | Edit display name and handle, optional background message alerts (sender name only, never message text), sign out. |
-| `/app/security` | Approve and revoke devices, create a recovery file, import an older archive. |
+| `/app/settings` | Edit display name and handle, message alerts, sign out. Alerts name the sender while a tab is open; with push configured on the server, a generic alert also arrives when Whispr is closed. Message text is never shown. |
+| `/app/security` | Approve and revoke devices (approving copies your message history to the new device by default), copy history to another device, create a recovery file, import an older archive. |
 | `/app/help` | How delivery states, safety numbers, pairing and local history work. |
 
 Code layout: `src/lib/whispr/` holds protocol, vault and pure helpers (`conversations.js` is unit-tested); `src/components/messenger/` is the inbox; `src/components/account/` holds the profile form and activity feed; `src/components/ui/` holds the app shell and device setup.

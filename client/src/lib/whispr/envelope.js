@@ -84,6 +84,35 @@ export async function openEnvelope({ envelope, self, senderSigningKey, prekeys }
   return { header, payload };
 }
 
+const historyInfo = (device, prekeyId) => canonicalBytes({ t: "whispr.history-info.v1", device, prekeyId });
+
+/**
+ * Seals one part of a history transfer (raw bytes) to another device of the same account, signed by
+ * the sending device. The header is authenticated as AEAD data and covered by the signature.
+ */
+export async function sealHistoryPart({ account, sender, signingPrivateKey, target, transfer, index, count, bytes }) {
+  const header = { t: "whispr.history.v1", v: 1, account, device: target.id, sender, transfer, index, count,
+    prekeyId: target.prekeyId };
+  const { enc, ct } = await seal(target.prekey, historyInfo(target.id, target.prekeyId), canonicalBytes(header), bytes);
+  const sig = await signStatement(signingPrivateKey, { t: "whispr.history.v1", header, enc, ct });
+  return { header, enc, ct, sig };
+}
+
+/** Opens a history part addressed to this device. `senderSigningKey` must come from a verified own-device certificate. */
+export async function openHistoryPart({ part, self, senderSigningKey, prekeys }) {
+  const { header, enc, ct, sig } = part ?? {};
+  if (header?.t !== "whispr.history.v1" || header.v !== 1 || header.device !== self.device ||
+      header.account !== self.account) {
+    throw new ProtocolError("not_for_this_device");
+  }
+  if (!(await verifyStatement(senderSigningKey, { t: "whispr.history.v1", header, enc, ct }, sig))) {
+    throw new ProtocolError("bad_history_signature");
+  }
+  const keyPair = prekeys.get(header.prekeyId);
+  if (!keyPair) throw new ProtocolError("unknown_prekey");
+  return { header, bytes: await open(keyPair, historyInfo(header.device, header.prekeyId), canonicalBytes(header), { enc, ct }) };
+}
+
 const pairingStatement = ({ account, device, approver, enc, ct }) =>
   ({ t: "whispr.pairing.v1", account, device, approver, enc, ct });
 

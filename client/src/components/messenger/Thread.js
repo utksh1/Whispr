@@ -6,6 +6,7 @@ import { clockTime, groupByDay } from "@/lib/whispr/conversations";
 const STATUS_LABELS = {
   queued: "Queued", accepted: "Sent", delivered: "Delivered", expired: "Delivery expired",
   failed: "Could not send", synced: "Sent from another device",
+  elsewhere_queued: "Waiting to send on another device", elsewhere_failed: "Not sent from another device",
 };
 const FAILURE_HINTS = {
   identity_changed: "The contact's identity changed.",

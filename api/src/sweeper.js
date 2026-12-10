@@ -6,6 +6,9 @@ const BATCH = 1000;
 const TERMINAL_RETENTION = '7 days';
 const PENDING_DEVICE_TTL = '24 hours';
 const PAIRING_TTL = '1 hour';
+const HISTORY_TTL = '7 days';
+/** A transfer still missing parts after this long was abandoned by its sender. */
+const HISTORY_INCOMPLETE_TTL = '24 hours';
 
 /**
  * Bounded, idempotent cleanup batches. SKIP LOCKED lets every replica run the sweeper
@@ -16,7 +19,7 @@ export async function sweepOnce(pool) {
       SELECT message_id, recipient_device_id FROM whispr_app.deliveries
       WHERE state = 'pending' AND expires_at <= now() ORDER BY expires_at LIMIT ${BATCH} FOR UPDATE SKIP LOCKED
     ), marked AS (
-      UPDATE whispr_app.deliveries d SET state = 'expired', terminal_at = now() FROM due
+      UPDATE whispr_app.deliveries d SET state = 'expired', terminal_at = now(), push_at = NULL FROM due
       WHERE d.message_id = due.message_id AND d.recipient_device_id = due.recipient_device_id RETURNING 1
     ), purged AS (
       DELETE FROM whispr_app.pending_envelopes e USING due
@@ -30,13 +33,22 @@ export async function sweepOnce(pool) {
         OR revoked_at < now() - interval '1 day' LIMIT ${BATCH} FOR UPDATE SKIP LOCKED)`);
   await pool.query(`DELETE FROM whispr_app.auth_flows WHERE expires_at <= now()`);
   await pool.query(`DELETE FROM whispr_app.device_pairings WHERE created_at < now() - interval '${PAIRING_TTL}'`);
+  // No row lock: the runtime role may not UPDATE history parts, and two replicas deleting the same rows is harmless.
+  const { rowCount: history } = await pool.query(`DELETE FROM whispr_app.history_parts
+    WHERE (target_device_id, transfer_id, part_index) IN (
+      SELECT target_device_id, transfer_id, part_index FROM whispr_app.history_parts
+      WHERE created_at < now() - interval '${HISTORY_TTL}' LIMIT ${BATCH})`);
+  const { rowCount: abandoned } = await pool.query(`DELETE FROM whispr_app.history_parts p USING (
+      SELECT target_device_id, transfer_id FROM whispr_app.history_parts GROUP BY 1, 2, part_count
+      HAVING count(*) < part_count AND max(created_at) < now() - interval '${HISTORY_INCOMPLETE_TTL}' LIMIT 100) stale
+    WHERE p.target_device_id = stale.target_device_id AND p.transfer_id = stale.transfer_id`);
   const stale = await transaction(pool, async db => {
     const { rows } = await db.query(`SELECT id FROM whispr_app.devices WHERE status = 'pending'
       AND created_at < now() - interval '${PENDING_DEVICE_TTL}' LIMIT 100 FOR UPDATE SKIP LOCKED`);
     await revokeDevices(db, rows.map(row => row.id));
     return rows.length;
   });
-  return { expired: expired.n, terminal, sessions, stalePendingDevices: stale };
+  return { expired: expired.n, terminal, sessions, history: history + abandoned, stalePendingDevices: stale };
 }
 
 export function startSweeper(pool, log, intervalMs = SWEEP_INTERVAL_MS) {

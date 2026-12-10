@@ -41,7 +41,8 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await launch(t, api, ["src/server.js"], { ...credentials, NODE_ENV: "development", HOST: "127.0.0.1",
     PORT: apiPort, WHISPR_API_ORIGIN: apiOrigin, WHISPR_WEB_ORIGIN: webOrigin, OIDC_ISSUER: issuer }, apiOrigin + "/readyz");
   await launch(t, client, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", webPort],
-    { NODE_ENV: "development", NEXT_PUBLIC_WHISPR_API_ORIGIN: apiOrigin, WHISPR_NEXT_DIST_DIR: ".next-test" }, webOrigin + "/app");
+    { NODE_ENV: "development", NEXT_PUBLIC_WHISPR_API_ORIGIN: apiOrigin, WHISPR_NEXT_DIST_DIR: ".next-test-" + webPort },
+    webOrigin + "/app");
   const history = page => page.getByRole("log", { name: "Conversation history" });
 
   const browser = await chromium.launch();
@@ -108,6 +109,11 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await alice.getByRole("button", { name: "Approve device" }).click();
   await pair.getByRole("button", { name: "Check approval" }).click();
   await pair.getByRole("heading", { name: "Messages", exact: true }).waitFor();
+  // History copy is on by default: the conversation from before pairing reaches the new device.
+  await alice.getByText("History sent to Alice second.", { exact: false }).waitFor();
+  await pair.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: "bob" }).click();
+  await history(pair).getByText("Encrypted hello", { exact: true }).waitFor();
+  await pair.goto(webOrigin + "/app");
 
   await alice.getByRole("button", { name: "Create recovery file" }).click();
   const secret = await alice.getByLabel("Copy and save this recovery key").inputValue();
@@ -156,7 +162,56 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await alice.getByRole("button", { name: "Old conversation" }).click();
   await history(alice).getByText("Older message", { exact: true }).waitFor();
 
+  const worker = await fetch(webOrigin + "/sw.js");
+  assert.equal(worker.status, 200);
+  assert.match(worker.headers.get("cache-control"), /no-store/);
+  assert.match(await worker.text(), /addEventListener\("push"/);
+
+  // Headless Chromium reports notifications as denied even when granted; stand in a browser that allows them.
+  await alice.addInitScript(() => {
+    Object.defineProperty(Notification, "permission", { get: () => "granted" });
+    Notification.requestPermission = async () => "granted";
+  });
   await alice.goto(webOrigin + "/app/settings");
+  // This API runs without VAPID keys, so alerts work only while a tab is open, and the page says so.
+  // The switch settles only after the permission and push calls finish, so click and wait for the outcome.
+  const alerts = alice.getByRole("switch", { name: "Message alerts" });
+  await alerts.click();
+  await alice.getByText("This server has not turned on alerts for when Whispr is closed", { exact: false }).waitFor();
+  assert.equal(await alerts.isChecked(), true);
+
+  // Exercise the live socket-to-notification path while the app is backgrounded. The OS alert may
+  // identify the sender, but must never receive decrypted message text.
+  await alice.addInitScript(() => {
+    window.__whisprNotifications = [];
+    window.Notification = class {
+      static permission = "granted";
+      static async requestPermission() { return "granted"; }
+      constructor(title, options) { window.__whisprNotifications.push({ title, ...options }); }
+      close() {}
+    };
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+  });
+  await alice.goto(webOrigin + "/app");
+  await alice.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: "bob" }).waitFor();
+  await alice.evaluate(() => { window.__whisprNotifications.length = 0; });
+  await bob.goto(webOrigin + "/app");
+  await bob.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: "alice" }).click();
+  // Wait for the thread to load; typing earlier is lost when the composer re-renders.
+  await history(bob).getByText("Message to all Alice devices", { exact: true }).waitFor();
+  const privateText = "notification privacy check";
+  await bob.getByRole("textbox", { name: "Message" }).fill(privateText);
+  await bob.getByRole("textbox", { name: "Message" }).press("Enter");
+  await alice.waitForFunction(() => window.__whisprNotifications.length > 0);
+  const notice = await alice.evaluate(() => window.__whisprNotifications.at(-1));
+  assert.equal(notice.title, "Whispr");
+  assert.match(notice.body, /^New message from /);
+  assert.equal(notice.body.includes(privateText), false);
+
+  await alice.goto(webOrigin + "/app/settings");
+  await alerts.click();
+  await alice.getByText("Get an alert when a message arrives, even when Whispr is closed", { exact: false }).waitFor();
+  assert.equal(await alerts.isChecked(), false);
   await alice.getByLabel("Display name").fill("Alice Liddell");
   await alice.getByRole("button", { name: "Save changes" }).click();
   await alice.getByText("Profile saved.").waitFor();

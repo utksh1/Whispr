@@ -68,6 +68,8 @@ Inject the Google OAuth web-client credentials into the **API server only** and 
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web client; keep the secret on the server |
 | `WHISPR_API_ORIGIN` | Public API origin, e.g. `https://api.example.com` |
 | `WHISPR_WEB_ORIGIN` | Exact allowed web origin and return destination, e.g. `https://app.example.com` |
+| `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` | Optional. VAPID key pair for background alerts; generate with `npm run push:keys`. Leave both unset to turn push off. Changing the pair forces every browser to re-subscribe. |
+| `WEB_PUSH_SUBJECT` | Required with the keys: a `mailto:` address or `https:` URL push services can contact about abuse |
 
 Use exactly those URL origins with no paths or trailing slash. Register `<WHISPR_API_ORIGIN>/auth/google/callback` exactly in Google's redirect URI settings. Use HTTPS and a same-site pair of frontend/API origins (or the same origin); unrelated sites are not supported by the Lax session cookie. HTTP loopback is allowed only outside production. The local `compose.yaml` defaults them to a loopback-only placeholder client (`http://localhost:8080` and `http://localhost:3000`). Real sign-in there needs your own Google client in `.env`; for offline development, run the API with `node src/server.js` and `OIDC_ISSUER` pointing at the mock provider (see the table above). For production, use the reference deployment in [`deploy/`](../deploy/README.md). Restart or redeploy to change these settings.
 

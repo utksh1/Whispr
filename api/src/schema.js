@@ -32,6 +32,10 @@ export const REQUIRED_GRANTS = [
   ['device_pairings', 'SELECT'], ['device_pairings', 'INSERT'], ['device_pairings', 'DELETE'],
   ['deliveries', 'SELECT'], ['deliveries', 'INSERT'], ['deliveries', 'DELETE'], ['deliveries.state', 'UPDATE'],
   ['pending_envelopes', 'SELECT'], ['pending_envelopes', 'INSERT'], ['pending_envelopes', 'DELETE'],
+  ['deliveries.push_at', 'UPDATE'],
+  ['push_subscriptions', 'SELECT'], ['push_subscriptions', 'INSERT'], ['push_subscriptions', 'DELETE'],
+  ['push_subscriptions.endpoint', 'UPDATE'],
+  ['history_parts', 'SELECT'], ['history_parts', 'INSERT'], ['history_parts', 'DELETE'],
 ];
 
 function grantCheck([target, privilege]) {

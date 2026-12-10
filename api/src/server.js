@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { databaseConfig, poolSize, serverConfig } from './config.js';
 import { authConfig, googleOidc } from './google-oidc.js';
 import { logger } from './log.js';
+import { pushConfig } from './push.js';
 import { migrations } from './schema.js';
 
 const SHUTDOWN_DEADLINE_MS = 10_000;
@@ -16,7 +17,9 @@ try {
   const pool = new pg.Pool({ ...runtime, max: poolSize(process.env), query_timeout: 2000, statement_timeout: 1500 });
   pool.on('error', () => log.warn('idle_db_connection_failed'));
   const provider = googleOidc(settings ?? {}, { issuer: settings?.issuer, allowHttp: settings?.issuer?.startsWith('http:') });
-  const app = createApp({ pool, settings, provider, expectedMigrations, listenConfig: runtime, log });
+  const push = pushConfig(process.env);
+  if (!push) log.info('push_disabled');
+  const app = createApp({ pool, settings, provider, expectedMigrations, listenConfig: runtime, log, push });
 
   let stopping = false;
   const shutdown = () => {

@@ -1,17 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ProfileForm } from "@/components/account/ProfileForm";
 import { AccountShell } from "@/components/ui/AccountShell";
-import { signOut } from "@/lib/whispr/api";
 import { notificationState, setNotifications } from "@/lib/whispr/preferences";
+import { enablePush, signOutOfBrowser } from "@/lib/whispr/push";
 
 const NOTIFICATION_HINTS = {
   unsupported: "This browser does not support notifications.",
   blocked: "Notifications are blocked for this site. Allow them in your browser’s site settings, then try again.",
-  on: "You’ll get an alert naming the sender when a message arrives while Whispr is in the background. Message text is never shown in alerts.",
-  off: "Get an alert naming the sender when a message arrives while Whispr is in the background.",
+  on: "You’ll get an alert when a message arrives. Message text is never shown in alerts.",
+  off: "Get an alert when a message arrives, even when Whispr is closed. Message text is never shown in alerts.",
+};
+
+const BACKGROUND_HINTS = {
+  on: "Alerts also arrive when Whispr is closed; those say only that you have new messages.",
+  unsupported: "This browser can only alert you while Whispr is open in a tab.",
+  unavailable: "This server has not turned on alerts for when Whispr is closed, so alerts arrive only while it is open in a tab.",
+  failed: "Could not set up alerts for when Whispr is closed. Alerts still arrive while it is open in a tab; turn this off and on to try again.",
 };
 
 // Browser permission has no change event we can rely on; the setting is read once and updated on toggle.
@@ -20,17 +27,31 @@ const subscribeNever = () => () => {};
 function NotificationSetting() {
   const stored = useSyncExternalStore(subscribeNever, notificationState, () => "off");
   const [override, setOverride] = useState(null);
+  const [background, setBackground] = useState(null);
   const [isBusy, setIsBusy] = useState(false);
   const state = override ?? stored;
 
+  // Re-registering on each visit repairs a push subscription the browser rotated.
+  useEffect(() => {
+    if (stored !== "on") return undefined;
+    let current = true;
+    enablePush().then(result => { if (current) setBackground(result); });
+    return () => { current = false; };
+  }, [stored]);
+
   async function handleChange(event) {
     setIsBusy(true);
-    try { setOverride(await setNotifications(event.target.checked)); }
-    finally { setIsBusy(false); }
+    try {
+      const result = await setNotifications(event.target.checked);
+      setOverride(result.state);
+      setBackground(result.background);
+    } finally { setIsBusy(false); }
   }
 
+  const backgroundHint = state === "on" && background ? BACKGROUND_HINTS[background] : "";
   return <div className="setting-row">
-    <div><h3><label htmlFor="notify-toggle">Message alerts</label></h3><p id="notify-hint">{NOTIFICATION_HINTS[state]}</p></div>
+    <div><h3><label htmlFor="notify-toggle">Message alerts</label></h3>
+      <p id="notify-hint">{NOTIFICATION_HINTS[state]}{backgroundHint && " " + backgroundHint}</p></div>
     <input id="notify-toggle" type="checkbox" role="switch" className="switch" checked={state === "on"}
       disabled={isBusy || state === "unsupported"} aria-describedby="notify-hint" onChange={handleChange} />
   </div>;
@@ -40,7 +61,7 @@ function SessionSetting() {
   const [error, setError] = useState("");
   async function handleSignOut() {
     setError("");
-    try { await signOut(); window.location.replace("/app"); }
+    try { await signOutOfBrowser(); window.location.replace("/app"); }
     catch { setError("Could not sign out. Check your connection and try again."); }
   }
   return <div className="setting-row">

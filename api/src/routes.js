@@ -3,9 +3,22 @@ const route = (name, method, path, auth, handler, limit) =>
   ({ name, method, path: new RegExp('^' + path + '$'), auth, handler, limit });
 
 /** The /v1 route table (Docs/SYSTEM_DESIGN.md §7). */
-export function v1Routes({ profiles, devices, mailbox }) {
+export function v1Routes({ profiles, devices, mailbox, push, history }) {
   return [
+    route('history.upload', 'POST', `/v1/devices/(?<id>${UUID})/history`, 'active',
+      ({ session, params, body }) => history.upload(session, params.id, body), { key: 'history', perMinute: 300 }),
+    route('history.list', 'GET', '/v1/devices/self/history', 'active',
+      async ({ session }) => ({ body: await history.list(session) })),
+    route('history.parts', 'GET', `/v1/devices/self/history/(?<transfer>${UUID})`, 'active',
+      async ({ session, params, query }) => ({ body: await history.parts(session, params.transfer, query) })),
+    route('history.discard', 'DELETE', `/v1/devices/self/history/(?<transfer>${UUID})`, 'active',
+      async ({ session, params }) => { await history.discard(session, params.transfer); return { status: 204 }; }),
     route('me', 'GET', '/v1/me', 'session', async ({ session }) => ({ body: await profiles.me(session) })),
+    route('push.settings', 'GET', '/v1/push', 'session', async () => ({ body: push.settings() })),
+    route('push.subscribe', 'PUT', '/v1/devices/self/push', 'active',
+      async ({ session, body }) => ({ body: await push.subscribe(session, body) }), { key: 'push', perMinute: 10 }),
+    route('push.unsubscribe', 'DELETE', '/v1/devices/self/push', 'device',
+      async ({ session }) => { await push.unsubscribe(session); return { status: 204 }; }),
     route('profile.save', 'PUT', '/v1/me/profile', 'session',
       async ({ session, body }) => ({ body: await profiles.saveProfile(session, body) })),
     route('device.challenge', 'POST', '/v1/devices/challenge', 'session',

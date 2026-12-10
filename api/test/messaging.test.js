@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { io } from 'socket.io-client';
+import { openHistoryPart, sealHistoryPart } from '../../client/src/lib/whispr/envelope.js';
 import { exportPrivateJwk } from '../../client/src/lib/whispr/keys.js';
+import { dispatchPushOnce } from '../src/push.js';
 import { sweepOnce } from '../src/sweeper.js';
 import { TestDevice } from './support/device.js';
 import { startHarness, WEB_ORIGIN } from './support/harness.js';
+import { testPushConfig } from './support/push-keys.js';
 
 const tag = () => randomUUID().slice(0, 8);
 
@@ -229,6 +232,172 @@ test('CSRF, origin and content-type checks guard every write', async t => {
   assert.equal((await fetch(alice.api.base + '/v1/me')).status, 401);
 });
 
+
+test('web push: offline peer devices get one content-free push; online, own and dead devices do not', async t => {
+  const push = testPushConfig();
+  const h = await startHarness(t, { push });
+  const [alice, bob] = await pair(h);
+  const alice2 = await secondDevice(h, alice, 'laptop');
+  await alice2.register('pair');
+  await alice.approve(alice2);
+  await alice2.completePairing();
+  const endpoint = id => 'https://fcm.googleapis.com/fcm/send/' + id;
+
+  assert.deepEqual((await bob.api.get('/v1/push')).body, { enabled: true, publicKey: push.publicKey });
+  assert.equal((await bob.api.put('/v1/devices/self/push', { endpoint: 'https://evil.test/x' })).status, 400);
+  assert.equal((await bob.api.put('/v1/devices/self/push', { endpoint: endpoint(bob.deviceId) })).status, 200);
+  assert.equal((await alice2.api.put('/v1/devices/self/push', { endpoint: endpoint(alice2.deviceId) })).status, 200);
+
+  const pushed = [];
+  const dispatch = (status = 201) => dispatchPushOnce(h.pool, push, async url => { pushed.push(url); return status; });
+  const makeDue = id => h.admin.query(`UPDATE whispr_app.deliveries SET push_at = now() - interval '1 second'
+    WHERE message_id = $1 AND push_at IS NOT NULL`, [id]);
+
+  // Not yet due: an online device ACKs within the delay and is never pushed.
+  const first = await alice.send(bob.accountId, 'hi');
+  const due = await h.admin.query(`SELECT recipient_device_id AS id, push_at IS NOT NULL AS due
+    FROM whispr_app.deliveries WHERE message_id = $1 ORDER BY 1`, [first.messageId]);
+  assert.deepEqual(Object.fromEntries(due.rows.map(r => [r.id, r.due])),
+    { [bob.deviceId]: true, [alice2.deviceId]: false }, 'own-device copies never push');
+  assert.deepEqual(await dispatch(), { sent: 0, gone: 0, rejected: 0, failed: 0 });
+  await bob.ack([first.messageId]);
+  await makeDue(first.messageId);
+  assert.deepEqual(await dispatch(), { sent: 0, gone: 0, rejected: 0, failed: 0 });
+
+  // Two unread messages to an offline device: one push, then nothing more for them.
+  const second = await alice.send(bob.accountId, 'are you there?');
+  const third = await alice.send(bob.accountId, 'ping');
+  await makeDue(second.messageId);
+  await makeDue(third.messageId);
+  assert.deepEqual(await dispatch(), { sent: 1, gone: 0, rejected: 0, failed: 0 });
+  assert.deepEqual(pushed, [endpoint(bob.deviceId)]);
+  assert.deepEqual(await dispatch(), { sent: 0, gone: 0, rejected: 0, failed: 0 });
+
+  const subscribed = id => h.admin.query('SELECT 1 FROM whispr_app.push_subscriptions WHERE device_id = $1', [id])
+    .then(result => result.rowCount === 1);
+
+  // 403 can mean our own VAPID setup is wrong: it is reported, and the subscription is kept.
+  const rejectedMessage = await alice.send(bob.accountId, 'rejected');
+  await makeDue(rejectedMessage.messageId);
+  assert.deepEqual(await dispatch(403), { sent: 0, gone: 0, rejected: 1, failed: 0 });
+  assert.equal(await subscribed(bob.deviceId), true);
+
+  // A push service that says the subscription is gone removes it.
+  const fourth = await alice.send(bob.accountId, 'last one');
+  await makeDue(fourth.messageId);
+  assert.deepEqual(await dispatch(410), { sent: 0, gone: 1, rejected: 0, failed: 0 });
+  assert.equal(await subscribed(bob.deviceId), false);
+
+  // One browser endpoint moves to whichever device registers it last (e.g. another account in the same browser).
+  const shared = endpoint('shared-browser');
+  assert.equal((await alice2.api.put('/v1/devices/self/push', { endpoint: shared })).status, 200);
+  assert.equal((await bob.api.put('/v1/devices/self/push', { endpoint: shared })).status, 200);
+  assert.equal(await subscribed(alice2.deviceId), false);
+  assert.equal(await subscribed(bob.deviceId), true);
+  assert.equal((await alice2.api.put('/v1/devices/self/push', { endpoint: endpoint(alice2.deviceId) })).status, 200);
+
+  // Unsubscribing and revocation both remove a subscription.
+  assert.equal((await bob.api.put('/v1/devices/self/push', { endpoint: endpoint(bob.deviceId) })).status, 200);
+  assert.equal((await bob.api.del('/v1/devices/self/push')).status, 204);
+  assert.equal(await subscribed(bob.deviceId), false);
+  assert.equal(await subscribed(alice2.deviceId), true);
+  assert.equal((await alice.api.post(`/v1/devices/${alice2.deviceId}/revoke`)).status, 204);
+  assert.equal(await subscribed(alice2.deviceId), false);
+});
+
+test('history transfer: own devices only, idempotent parts, flagged when complete, cleaned on revoke and expiry', async t => {
+  const h = await startHarness(t);
+  const [alice, bob] = await pair(h);
+  const alice2 = await secondDevice(h, alice, 'laptop');
+  await alice2.register('pair');
+  await alice.approve(alice2);
+  await alice2.completePairing();
+  const target = { id: alice2.deviceId, prekeyId: alice2.currentPrekey.prekeyId, prekey: alice2.currentPrekey.prekey };
+  const seal = (from, { transfer = randomUUID(), index = 0, count = 1, bytes = new Uint8Array([index]), to = target } = {}) =>
+    sealHistoryPart({ account: from.accountId, sender: from.deviceId, signingPrivateKey: from.signingPrivateKey,
+      target: to, transfer, index, count, bytes });
+  const upload = async (from, part, id = alice2.deviceId) => from.api.post(`/v1/devices/${id}/history`, part);
+  const historyFlag = async () => (await alice2.api.get('/v1/mailbox')).body.history;
+
+  const transfer = randomUUID();
+  const first = await seal(alice, { transfer, index: 0, count: 2, bytes: new Uint8Array([1, 2, 3]) });
+  assert.deepEqual((await upload(alice, first)).body, { received: 1, count: 2 });
+  assert.deepEqual((await upload(alice, first)).body, { received: 1, count: 2 }, 'a retried part is not stored twice');
+  assert.equal(await historyFlag(), false, 'an incomplete transfer is not announced');
+  assert.deepEqual((await upload(alice, await seal(alice, { transfer, index: 1, count: 2 }))).body, { received: 2, count: 2 });
+  assert.equal(await historyFlag(), true);
+  assert.equal((await alice.api.get('/v1/mailbox')).body.history, false, 'only the addressed device sees it');
+
+  const { body: listed } = await alice2.api.get('/v1/devices/self/history');
+  assert.deepEqual(listed.transfers, [{ transfer, senderDevice: alice.deviceId, count: 2, received: 2 }]);
+  const { body: page } = await alice2.api.get(`/v1/devices/self/history/${transfer}?after=-1`);
+  assert.deepEqual(page.parts.map(p => p.index), [0, 1]);
+  const opened = await openHistoryPart({ part: page.parts[0].part, self: { account: alice.accountId, device: alice2.deviceId },
+    senderSigningKey: alice.signingKey, prekeys: alice2.prekeys });
+  assert.deepEqual([...opened.bytes], [1, 2, 3]);
+  const dump = await h.admin.query('SELECT string_agg(payload, \'\') AS all FROM whispr_app.history_parts');
+  assert.ok(!dump.rows[0].all.includes('AQID'), 'parts are stored as ciphertext only');
+
+  // Other accounts, forged headers, self-targets and changed part counts are refused.
+  const bobPart = await seal(bob, { to: target });
+  assert.equal((await upload(bob, bobPart)).body.error, 'device_not_found');
+  const toAlice = { id: alice.deviceId, prekeyId: alice.currentPrekey.prekeyId, prekey: alice.currentPrekey.prekey };
+  assert.equal((await upload(alice2, await seal(alice, { to: toAlice }), alice.deviceId)).body.error,
+    'history_header_mismatch', 'a part must name the uploading device as its sender');
+  assert.equal((await upload(alice, await seal(alice, { to: { ...target, id: alice.deviceId } }), alice.deviceId)).body.error,
+    'invalid_history_target');
+  assert.equal((await upload(alice, await seal(alice, { transfer, index: 0, count: 3 }))).body.error,
+    'history_transfer_conflict');
+  assert.equal((await alice2.api.get('/v1/devices/self/history/not-a-uuid')).status, 404);
+
+  const openTransfers = async () => (await alice2.api.get('/v1/devices/self/history')).body.transfers.map(t => t.transfer);
+
+  // A newer transfer from the same sender replaces its earlier ones, finished or abandoned.
+  const replacement = randomUUID();
+  assert.equal((await upload(alice, await seal(alice, { transfer: replacement, count: 2 }))).status, 202);
+  assert.deepEqual(await openTransfers(), [replacement]);
+
+  // At most three open transfers per device across senders (other senders' rows are planted directly).
+  const planted = [randomUUID(), randomUUID(), randomUUID()];
+  for (const [i, id] of planted.entries()) {
+    await h.admin.query(`INSERT INTO whispr_app.history_parts
+      (target_device_id, transfer_id, part_index, part_count, sender_device_id, payload, created_at)
+      VALUES ($1, $2, 0, 2, $3, '{}', now() - $4 * interval '1 hour')`,
+    [alice2.deviceId, id, i === 2 ? alice2.deviceId : bob.deviceId, 3 - i]);
+  }
+  assert.equal((await upload(alice, await seal(alice, { count: 2 }))).body.error, 'history_target_busy');
+  assert.deepEqual((await openTransfers()).sort(), [...planted, replacement].sort(), 'a refused upload changes nothing');
+
+  assert.equal((await alice2.api.del(`/v1/devices/self/history/${planted[2]}`)).status, 204);
+  assert.deepEqual((await openTransfers()).sort(), [planted[0], planted[1], replacement].sort());
+
+  // The sweeper drops transfers after 7 days, and incomplete ones after a day without progress.
+  await h.admin.query(`UPDATE whispr_app.history_parts SET created_at = now() - interval '8 days' WHERE transfer_id = $1`,
+    [planted[0]]);
+  await h.admin.query(`UPDATE whispr_app.history_parts SET created_at = now() - interval '25 hours' WHERE transfer_id = $1`,
+    [planted[1]]);
+  assert.equal((await sweepOnce(h.pool)).history, 2);
+  assert.deepEqual(await openTransfers(), [replacement]);
+
+  // Revocation deletes parts addressed to the revoked device.
+  assert.equal((await upload(alice, await seal(alice))).status, 202);
+  assert.equal((await alice.api.post(`/v1/devices/${alice2.deviceId}/revoke`)).status, 204);
+  const left = await h.admin.query('SELECT count(*)::int AS n FROM whispr_app.history_parts WHERE target_device_id = $1',
+    [alice2.deviceId]);
+  assert.equal(left.rows[0].n, 0);
+});
+
+test('web push is refused cleanly when the server has no VAPID keys', async t => {
+  const h = await startHarness(t);
+  const [alice, bob] = await pair(h);
+  assert.deepEqual((await bob.api.get('/v1/push')).body, { enabled: false });
+  const response = await bob.api.put('/v1/devices/self/push', { endpoint: 'https://fcm.googleapis.com/fcm/send/x' });
+  assert.equal(response.body.error, 'push_unavailable');
+  const sent = await alice.send(bob.accountId, 'no push');
+  const { rows } = await h.admin.query('SELECT count(*)::int AS n FROM whispr_app.deliveries WHERE message_id = $1 ' +
+    'AND push_at IS NOT NULL', [sent.messageId]);
+  assert.equal(rows[0].n, 0);
+});
 
 test('Google sign-in alone cannot recover an established device identity', async t => {
   const harness = await startHarness(t);

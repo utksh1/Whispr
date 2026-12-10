@@ -90,6 +90,9 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Set GOOGLE_CLIENT_SECRET in deploy/.env}
       WHISPR_API_ORIGIN: https://${API_DOMAIN:?Set API_DOMAIN in deploy/.env}
       WHISPR_WEB_ORIGIN: https://${WEB_DOMAIN:?Set WEB_DOMAIN in deploy/.env}
+      WEB_PUSH_PUBLIC_KEY: ${WEB_PUSH_PUBLIC_KEY:-}
+      WEB_PUSH_PRIVATE_KEY: ${WEB_PUSH_PRIVATE_KEY:-}
+      WEB_PUSH_SUBJECT: ${WEB_PUSH_SUBJECT:-}
     volumes:
       - ./secrets/db-ca.crt:/run/whispr/db-ca.crt:ro
     depends_on:

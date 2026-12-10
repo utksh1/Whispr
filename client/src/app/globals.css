@@ -338,3 +338,7 @@ button:disabled { cursor: not-allowed; }
   .composer-hint > span:first-child { display: none; }
   .setting-row { flex-wrap: wrap; }
 }
+
+/* Inline checkbox inside auth-style forms (e.g. "Copy my message history"). */
+.auth-form .whispr-check { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 550; }
+.auth-form .whispr-check input { width: 18px; height: 18px; padding: 0; accent-color: #668c4d; }

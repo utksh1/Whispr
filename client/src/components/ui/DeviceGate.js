@@ -4,9 +4,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/whispr/api";
 import { approveDevice, assertIdentity, bindDevice, finishPairing, registerDevice } from "@/lib/whispr/device";
+import { prepareHistory, sendHistory } from "@/lib/whispr/history";
 import { pairingCode } from "@/lib/whispr/keys";
 import { createRecovery, readRecovery, importLegacyArchive } from "@/lib/whispr/recovery";
 import { openVault, withAccountLock } from "@/lib/whispr/vault";
+
+const HISTORY_ERRORS = {
+  history_target_unavailable: "That device is not ready to receive history yet. Wait until it finishes setup, then use Copy history.",
+  history_too_large: "This history is too large to copy in one transfer.",
+  history_target_busy: "That device already has history copies waiting. Open Whispr there so it can take them, then try again.",
+  identity_mismatch: "Your account identity changed. Reload this page before copying history.",
+};
 
 function downloadBackup(file) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
@@ -154,6 +162,7 @@ export function DeviceSettings({ data, refresh, state }) {
     return () => { controller.abort(); clearInterval(timer); };
   }, [load]);
 
+  /** Runs `task` under the account lock after re-checking the session. Returns whether it succeeded. */
   async function perform(task) {
     setBusy(true);
     setError("");
@@ -164,8 +173,26 @@ export function DeviceSettings({ data, refresh, state }) {
         if (current.account.id !== account || current.device?.id !== state.local.id) throw new Error("session_changed");
         await task();
       });
+      return true;
     } catch (error) {
       setError(error.message === "pairing_code_mismatch" ? "The pairing code does not match." : "The action failed. Check your connection and details, then try again.");
+      return false;
+    } finally { setBusy(false); }
+  }
+
+  /** Snapshots history under the lock, then uploads it without holding the lock so messaging keeps working. */
+  async function copyHistory(device) {
+    setBusy(true);
+    setError("");
+    try {
+      const prepared = await withAccountLock(account, () => prepareHistory(state.vault, account));
+      setNotice(`Copying ${prepared.messages} messages to ${device.label}…`);
+      await sendHistory({ account, local: state.local, keys: state.keys, targetId: device.id, prepared,
+        onProgress: (sent, total) => setNotice(`Copying history to ${device.label}: part ${sent} of ${total} sent…`) });
+      setNotice(`History sent to ${device.label}. It appears there the next time that device syncs.`);
+    } catch (copyError) {
+      setNotice("");
+      setError(HISTORY_ERRORS[copyError.message] ?? "Could not copy history. Check your connection, then use Copy history to try again.");
     } finally { setBusy(false); }
   }
 
@@ -174,14 +201,22 @@ export function DeviceSettings({ data, refresh, state }) {
       <p>Compare the code shown on the new browser before you approve it.</p>
       {devices ? <ul>{devices.map(device => <li className="whispr-device" key={device.id}>
         <div className="directory-result"><strong>{device.label}{device.current ? " (this device)" : ""}</strong><span>{device.status}</span></div>
-        {device.status === "pending" && <form className="auth-form whispr-form" onSubmit={event => {
+        {device.status === "pending" && <form className="auth-form whispr-form" onSubmit={async event => {
           event.preventDefault();
-          const code = new FormData(event.currentTarget).get("code");
-          perform(async () => { await approveDevice(account, state.local, state.keys, device, code); await load(); setNotice("Device approved."); });
+          const fields = new FormData(event.currentTarget);
+          const approved = await perform(async () => {
+            await approveDevice(account, state.local, state.keys, device, fields.get("code"));
+            await load();
+            setNotice("Device approved.");
+          });
+          if (approved && fields.get("history") === "on") await copyHistory(device);
         }}>
           <label>Pairing code for {device.label}<input name="code" placeholder="0000 0000 0000 0000" maxLength={19} required autoComplete="off" /></label>
+          <label className="whispr-check"><input type="checkbox" name="history" defaultChecked /> Copy my message history to this device</label>
           <button className="auth-submit" disabled={busy}>Approve device</button>
         </form>}
+        {device.status === "active" && !device.current && <button className="workspace-link" disabled={busy}
+          onClick={() => copyHistory(device)}>Copy history to {device.label}</button>}
         {device.status !== "revoked" && <button className="workspace-link" disabled={busy} onClick={() => {
           if (!window.confirm("Revoke this device and remove its pending messages?")) return;
           perform(async () => {

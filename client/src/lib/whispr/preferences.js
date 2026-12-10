@@ -1,6 +1,8 @@
 /**
  * Browser-level preferences. Only non-secret flags live in localStorage; message content never does.
  */
+import { disablePush, enablePush } from "./push";
+
 const NOTIFY_KEY = "whispr.notifications";
 
 export const notificationsSupported = () => typeof window !== "undefined" && "Notification" in window;
@@ -25,15 +27,20 @@ export function notificationState() {
   return readFlag() && Notification.permission === "granted" ? "on" : "off";
 }
 
-/** Turns background alerts on (asking the browser for permission) or off. Returns the new state. */
+/**
+ * Turns alerts on (asking the browser for permission) or off, including background wake-ups.
+ * Returns { state, background }: background is enablePush()'s result, or "off".
+ */
 export async function setNotifications(on) {
   if (!on || !notificationsSupported()) {
     writeFlag(false);
-    return notificationState();
+    await disablePush();
+    return { state: notificationState(), background: "off" };
   }
   const permission = await Notification.requestPermission();
   writeFlag(permission === "granted");
-  return notificationState();
+  const background = permission === "granted" ? await enablePush() : "off";
+  return { state: notificationState(), background };
 }
 
 /**
@@ -44,10 +51,14 @@ export function notifyNewMessages(senderNames) {
   if (!senderNames.length || notificationState() !== "on" || document.visibilityState === "visible") return;
   const unique = [...new Set(senderNames)];
   const body = unique.length === 1 ? `New message from ${unique[0]}` : `New messages from ${unique.length} people`;
+  const options = { body, tag: "whispr-new-message", renotify: true };
   try {
-    const alert = new Notification("Whispr", { body, tag: "whispr-new-message", renotify: true });
+    const alert = new Notification("Whispr", options);
     alert.onclick = () => { window.focus(); alert.close(); };
   } catch {
-    // Some browsers only allow notifications from a service worker; skip the alert there.
+    // Android browsers allow notifications only from a service worker; use it when registered.
+    navigator.serviceWorker?.getRegistration("/")
+      .then(registration => registration?.showNotification("Whispr", options))
+      .catch(() => {});
   }
 }

@@ -5,6 +5,8 @@ import { deviceCertStatement, importVerifyKey, nowSeconds, verifyStatement } fro
 
 export const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export const MAX_TEXT_BYTES = 8192;
+/** Copied outgoing messages the sending device had not sent yet; its own self-sync envelope later confirms them. */
+export const UNCONFIRMED_STATUSES = new Set(["elsewhere_queued", "elsewhere_failed"]);
 /** Mailbox TTL (14 days) plus slack, matching prekey retention. */
 const TOMBSTONE_RETAIN_SECONDS = 21 * 86400;
 const post = (path, body) => apiRequest(path, { method: "POST", body });
@@ -101,7 +103,11 @@ async function acceptEnvelope(vault, account, local, keys, row, senders) {
   const own = header.senderAccount === account;
   if (own ? header.peerAccount === account : header.peerAccount !== account) return false;
   const existing = await vault.get("message", messageId);
-  if (existing) return existing.sender === header.senderAccount && existing.sourceDevice === header.senderDevice;
+  if (existing) {
+    const matches = existing.sender === header.senderAccount && existing.sourceDevice === header.senderDevice;
+    // A copied message that was still unsent is confirmed, after full verification below, by the self-sync envelope.
+    if (!matches || !own || !UNCONFIRMED_STATUSES.has(existing.status)) return matches;
+  }
   // A redelivered envelope for a message the user deleted from this browser: acknowledge, do not restore.
   const tombstone = await vault.get("tombstone", messageId);
   if (tombstone) return tombstone.peer === (own ? header.peerAccount : header.senderAccount);
@@ -135,12 +141,18 @@ async function acceptEnvelope(vault, account, local, keys, row, senders) {
   return true;
 }
 
+/**
+ * Fetches, verifies, stores and acknowledges everything pending for this device.
+ * Returns { skipped, history }: history is true when a complete history transfer is waiting.
+ */
 export async function sweepMailbox(vault, account, local, keys) {
   let after = "0";
   let skipped = 0;
+  let history = false;
   const senders = new Map();
   for (;;) {
     const page = await apiRequest("/v1/mailbox?limit=50&after=" + after);
+    if (page.history === true) history = true;
     const messageIds = [];
     for (const row of page.envelopes) {
       try {
@@ -152,7 +164,7 @@ export async function sweepMailbox(vault, account, local, keys) {
       }
     }
     if (messageIds.length) await post("/v1/mailbox/ack", { messageIds });
-    if (!page.more || page.next === after) return skipped;
+    if (!page.more || page.next === after) return { skipped, history };
     after = page.next;
   }
 }

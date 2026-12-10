@@ -15,7 +15,7 @@
 
 # next.js
 /.next/
-/.next-test/
+/.next-test*/
 /out/
 
 # production

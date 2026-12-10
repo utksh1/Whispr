@@ -64,9 +64,12 @@ export async function revokeDevices(db, deviceIds) {
   await db.query(`UPDATE whispr_app.sessions SET revoked_at = now()
     WHERE device_id = ANY($1::uuid[]) AND revoked_at IS NULL`, [deviceIds]);
   await db.query('DELETE FROM whispr_app.pending_envelopes WHERE recipient_device_id = ANY($1::uuid[])', [deviceIds]);
-  await db.query(`UPDATE whispr_app.deliveries SET state = 'expired', terminal_at = now()
+  await db.query(`UPDATE whispr_app.deliveries SET state = 'expired', terminal_at = now(), push_at = NULL
     WHERE recipient_device_id = ANY($1::uuid[]) AND state = 'pending'`, [deviceIds]);
   await db.query('DELETE FROM whispr_app.device_pairings WHERE device_id = ANY($1::uuid[])', [deviceIds]);
+  await db.query('DELETE FROM whispr_app.push_subscriptions WHERE device_id = ANY($1::uuid[])', [deviceIds]);
+  await db.query(`DELETE FROM whispr_app.history_parts
+    WHERE target_device_id = ANY($1::uuid[]) OR sender_device_id = ANY($1::uuid[])`, [deviceIds]);
   await notifyDevices(db, NOTIFY_DEVICE, deviceIds, 'revoked');
 }
 
