@@ -1,0 +1,302 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { io } from "socket.io-client";
+import { API_ORIGIN, apiRequest } from "@/lib/whispr/api";
+import { latestIncomingAt, summarizeConversations } from "@/lib/whispr/conversations";
+import { rotatePrekey } from "@/lib/whispr/device";
+import {
+  deleteConversation, loadContact, markRead, queueMessage, retryMessage, sweepMailbox, syncOutbox, updateTrust, UUID,
+} from "@/lib/whispr/messenger";
+import { notifyNewMessages } from "@/lib/whispr/preferences";
+import { withAccountLock } from "@/lib/whispr/vault";
+import { Avatar } from "./Avatar";
+import { Composer } from "./Composer";
+import { ConversationList } from "./ConversationList";
+import { IdentityPanel } from "./IdentityPanel";
+import { Thread } from "./Thread";
+
+const RESWEEP_MS = 60000;
+const CONTACT_RETRY_MS = 5000;
+const EMPTY = { messages: [], contacts: [], archives: [], reads: [] };
+const CONNECTION_TEXT = { connecting: "Connecting…", live: "Connected", offline: "Reconnecting — messages send when you are back online" };
+
+function usePageVisible() {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState === "visible");
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+  return visible;
+}
+
+function useUnreadTitle(total) {
+  useEffect(() => {
+    document.title = total ? `(${total}) Whispr` : "Whispr";
+    return () => { document.title = "Whispr"; };
+  }, [total]);
+}
+
+function ConnectionBadge({ connection }) {
+  return <span className={`connection-badge is-${connection}`} role="status">
+    <span aria-hidden="true" />{CONNECTION_TEXT[connection]}
+  </span>;
+}
+
+export function Messenger({ data, refresh, state }) {
+  const { vault, local } = state;
+  const account = data.account.id;
+  const query = useSearchParams();
+  const requested = query.get("peer") || "";
+  const peer = UUID.test(requested) && requested !== account ? requested : null;
+  const router = useRouter();
+  const visible = usePageVisible();
+  const seenIncoming = useRef(null);
+  const reloadSeq = useRef(0);
+  const focusTarget = useRef({ list: null, thread: null });
+  const [snapshot, setSnapshot] = useState(EMPTY);
+  const [selection, setSelection] = useState(null);
+  const [contactAttempt, setContactAttempt] = useState(0);
+  const [drafts, setDrafts] = useState({});
+  const [archiveId, setArchiveId] = useState("");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [connection, setConnection] = useState("connecting");
+
+  const draft = drafts[peer] || "";
+  const setDraft = value => setDrafts(previous => ({ ...previous, [peer]: value }));
+
+  /** Reads the vault and publishes a snapshot; a slower, older read never overwrites a newer one. */
+  const reload = useCallback(async () => {
+    const seq = ++reloadSeq.current;
+    const [messages, contacts, archives, reads] = await Promise.all([
+      vault.list("message"), vault.list("contact"), vault.list("archive"), vault.list("read"),
+    ]);
+    if (seq !== reloadSeq.current) return;
+    const sorted = [...messages].sort((a, b) => a.sentAt - b.sentAt);
+    const incoming = sorted.filter(message => message.direction === "in");
+    if (seenIncoming.current) {
+      const nameOf = id => contacts.find(contact => contact.accountId === id)?.displayName || "a contact";
+      notifyNewMessages(incoming.filter(message => !seenIncoming.current.has(message.id)).map(message => nameOf(message.peer)));
+    }
+    seenIncoming.current = new Set(incoming.map(message => message.id));
+    setSnapshot({ messages: sorted, contacts, archives, reads });
+  }, [vault]);
+
+  const inSession = useCallback(task => withAccountLock(account, async () => {
+    const current = await apiRequest("/v1/me");
+    if (current.account.id !== account || current.device?.id !== local.id || current.device.status !== "active" ||
+        current.profile.identityKey !== local.identityKey) {
+      await refresh();
+      throw new Error("session_changed");
+    }
+    return task();
+  }), [account, local.id, local.identityKey, refresh]);
+
+  const sync = useCallback(async () => {
+    try {
+      await inSession(async () => {
+        const keys = await rotatePrekey(vault, account, local);
+        const skipped = await sweepMailbox(vault, account, local, keys);
+        await syncOutbox(vault, account, local, keys);
+        setStatus(skipped ? "Some messages could not be verified. They remain in the mailbox." : "");
+      });
+    } catch (syncError) {
+      if (syncError.status === 401 || syncError.status === 403) await refresh();
+      setStatus("Sync paused. Messages already saved are available on this device.");
+    } finally {
+      await reload().catch(() => setStatus("Could not read local history."));
+    }
+  }, [account, inSession, local, refresh, reload, vault]);
+
+  useEffect(() => {
+    let stopped = false;
+    let running = false;
+    let again = false;
+    async function sweep() {
+      if (stopped) return;
+      if (running) { again = true; return; }
+      running = true;
+      do {
+        again = false;
+        await sync();
+      } while (again && !stopped);
+      running = false;
+    }
+    const socket = io(API_ORIGIN, { transports: ["websocket"], withCredentials: true });
+    for (const event of ["connect", "mailbox", "receipt"]) socket.on(event, sweep);
+    socket.on("connect", () => setConnection("live"));
+    socket.on("disconnect", () => setConnection("offline"));
+    socket.on("connect_error", () => setConnection("offline"));
+    socket.on("revoked", () => refresh());
+    window.addEventListener("online", sweep);
+    const timer = setInterval(sweep, RESWEEP_MS);
+    sweep();
+    return () => {
+      stopped = true;
+      socket.disconnect();
+      clearInterval(timer);
+      window.removeEventListener("online", sweep);
+    };
+  }, [refresh, sync]);
+
+  // Load and pin the open contact's keys; on failure keep retrying so sending recovers after an outage.
+  useEffect(() => {
+    if (!peer) return;
+    let cancelled = false;
+    let retry;
+    inSession(() => loadContact(vault, peer)).then(contact => {
+      if (!cancelled) setSelection({ peer, contact });
+    }).catch(() => {
+      if (cancelled) return;
+      setSelection(previous => (previous?.peer === peer && previous.contact ? previous : { peer, error: true }));
+      retry = setTimeout(() => setContactAttempt(value => value + 1), CONTACT_RETRY_MS);
+    });
+    return () => { cancelled = true; clearTimeout(retry); };
+  }, [inSession, peer, vault, contactAttempt]);
+
+  const conversation = useMemo(() => (peer ? snapshot.messages.filter(message => message.peer === peer) : []),
+    [peer, snapshot.messages]);
+  const latestIncoming = useMemo(() => latestIncomingAt(conversation), [conversation]);
+  const readAt = snapshot.reads.find(read => read.peer === peer)?.at ?? 0;
+
+  useEffect(() => {
+    if (!peer || !visible || latestIncoming <= readAt) return;
+    withAccountLock(account, () => markRead(vault, peer, latestIncoming)).then(() => setSnapshot(previous => ({
+      ...previous, reads: [...previous.reads.filter(read => read.peer !== peer), { peer, at: latestIncoming }],
+    }))).catch(() => setStatus("Could not update read status on this device."));
+  }, [account, peer, visible, latestIncoming, readAt, vault]);
+
+  const conversations = useMemo(() => summarizeConversations(snapshot.messages, snapshot.contacts, snapshot.reads),
+    [snapshot]);
+  const archives = useMemo(() => snapshot.archives.flatMap(item => item.conversations.map((archived, index) =>
+    ({ ...archived, id: item.id + ":" + index }))), [snapshot.archives]);
+  useUnreadTitle(conversations.reduce((total, item) => total + item.unread, 0));
+
+  const current = selection?.peer === peer ? selection : null;
+  const savedContact = snapshot.contacts.find(contact => contact.accountId === peer);
+  const peerName = current?.contact?.pin.displayName || savedContact?.displayName || "Conversation";
+  const peerHandle = current?.contact?.pin.handle || savedContact?.handle;
+  const activeArchive = !peer ? archives.find(item => item.id === archiveId) : null;
+  const view = peer || activeArchive ? "thread" : "list";
+  const disabledReason = !current ? "Loading contact keys…"
+    : !current.contact ? "Could not load this contact’s keys. Retrying; saved messages are still shown."
+    : current.contact.changed ? "Sending is blocked until you review the contact’s new identity above." : "";
+
+  // When the visible pane changes (the phone layout hides the other one), move focus to the new pane's heading.
+  const viewKey = view + ":" + (peer || archiveId);
+  const previousView = useRef(viewKey);
+  useEffect(() => {
+    if (previousView.current === viewKey) return;
+    previousView.current = viewKey;
+    focusTarget.current[view]?.focus({ preventScroll: true });
+  }, [view, viewKey]);
+
+  const handleRetry = useCallback(async id => {
+    setError("");
+    try {
+      await inSession(() => retryMessage(vault, local, id));
+      await sync();
+    } catch { setError("Could not retry this message. If the contact’s identity changed, verify it first."); }
+  }, [inSession, local, sync, vault]);
+
+  async function handleSend(event) {
+    event.preventDefault();
+    if (!peer || !current?.contact || current.contact.changed || isSending) return;
+    const text = draft;
+    setIsSending(true);
+    setError("");
+    try {
+      await withAccountLock(account, () => queueMessage(vault, local, peer, text, current.contact.pin));
+    } catch (sendError) {
+      setError(sendError.message === "identity_changed" ? "This contact’s identity changed. Check its safety number before sending."
+        : "The message could not be queued. Check the message length and try again.");
+      setIsSending(false);
+      return;
+    }
+    // Keep anything typed while the queue write waited for the lock.
+    setDrafts(previous => (previous[peer] === text ? { ...previous, [peer]: "" } : previous));
+    setIsSending(false);
+    await reload().catch(() => setStatus("Could not read local history."));
+    sync();
+  }
+
+  async function handleIdentity(action) {
+    try {
+      await inSession(async () => {
+        await updateTrust(vault, peer, current.contact.directory, action);
+        setSelection({ peer, contact: await loadContact(vault, peer) });
+      });
+      await sync();
+    } catch { setError("Could not update identity. Check the current safety number and try again."); }
+  }
+
+  async function handleDelete() {
+    const queued = conversation.some(message => message.status === "queued" || message.status === "failed");
+    const warning = queued ? " Messages that have not been sent yet will be discarded." : "";
+    if (!window.confirm(`Delete your conversation with ${peerName} from this browser? Other devices keep their copies.${warning}`)) return;
+    try {
+      await withAccountLock(account, () => deleteConversation(vault, peer));
+      router.replace("/app");
+      await reload();
+    } catch { setError("Could not delete this conversation. Try again."); }
+  }
+
+  function handleNavigate() {
+    setArchiveId("");
+    setError("");
+  }
+
+  function handleOpenArchive(id) {
+    setArchiveId(id);
+    setError("");
+    router.replace("/app");
+  }
+
+  return <div className="messenger" data-view={view}>
+    <div className="whispr-inbox-header">
+      <div><h1 ref={node => { focusTarget.current.list = node; }} tabIndex={-1}>Messages</h1><ConnectionBadge connection={connection} /></div>
+      <Link className="workspace-link" href="/app/contacts">Find a contact ↗</Link>
+    </div>
+    {status && <p role="status" className="sync-status">{status} <button type="button" className="workspace-link" onClick={sync}>Sync now</button></p>}
+    <div className="whispr-inbox">
+      <ConversationList conversations={conversations} archives={archives} peer={peer} archiveId={archiveId}
+        onNavigate={handleNavigate} onOpenArchive={handleOpenArchive} />
+      <section className="whispr-conversation" aria-label={peer ? `Conversation with ${peerName}` : "Conversation"}>
+        {peer ? <>
+          <header className="thread-header">
+            <Link href="/app" className="thread-back" aria-label="Back to conversations">←</Link>
+            <Avatar name={peerName} size="lg" />
+            <div className="thread-title"><h2 ref={node => { focusTarget.current.thread = node; }} tabIndex={-1}>{peerName}</h2>
+              {peerHandle && <p>@{peerHandle}</p>}</div>
+            {conversation.length > 0 && <button type="button" className="thread-action" aria-label="Delete conversation" onClick={handleDelete}>
+              Delete<span className="thread-action-long"> conversation</span>
+            </button>}
+          </header>
+          {current?.contact && <IdentityPanel key={peer + current.contact.directory.identityKey} self={data.profile}
+            contact={current.contact} onAction={handleIdentity} />}
+          <Thread threadKey={peer} messages={conversation} onRetry={handleRetry} emptyTitle={`Say hello to ${peerName}`}
+            emptyText="Messages are encrypted in this browser before they are sent. Compare safety numbers to confirm you are talking to the right person." />
+          <Composer value={draft} onChange={setDraft} onSubmit={handleSend} isBusy={isSending}
+            disabledReason={disabledReason} error={error} />
+        </> : activeArchive ? <>
+          <header className="thread-header">
+            <button type="button" className="thread-back" aria-label="Back to conversations" onClick={() => setArchiveId("")}>←</button>
+            <div className="thread-title"><h2 ref={node => { focusTarget.current.thread = node; }} tabIndex={-1}>{activeArchive.title}</h2>
+              <p>Imported archive · read only</p></div>
+          </header>
+          <Thread threadKey={activeArchive.id} messages={activeArchive.messages} emptyText="This archive is empty." />
+        </> : <div className="thread-empty thread-placeholder">
+          <h2>Open a conversation</h2>
+          <p>Choose a conversation, or find someone by their handle to start a new one.</p>
+          <Link className="workspace-link" href="/app/contacts">Search the directory ↗</Link>
+        </div>}
+      </section>
+    </div>
+  </div>;
+}

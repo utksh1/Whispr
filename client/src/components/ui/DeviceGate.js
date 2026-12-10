@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/whispr/api";
 import { approveDevice, assertIdentity, bindDevice, finishPairing, registerDevice } from "@/lib/whispr/device";
@@ -117,6 +118,22 @@ export function DeviceGate({ data, refresh, children }) {
   </div></div>;
 }
 
+/**
+ * For pages that only make sense on an enrolled browser (contacts, activity). Points to the setup flow
+ * instead of embedding it, then opens the local vault through DeviceGate.
+ */
+export function RequireActiveDevice({ data, refresh, children }) {
+  if (!data.profile || data.device?.status !== "active") {
+    return <div className="workspace-empty"><div>
+      <h2>{data.profile ? "Set up this browser first" : "Finish your profile first"}</h2>
+      <p>{data.profile ? "This page uses keys stored on an active device. Set up or approve this browser to continue."
+        : "Choose a display name and handle, then set up this browser."}</p>
+      <Link className="workspace-link" href="/app">Continue setup ↗</Link>
+    </div></div>;
+  }
+  return <DeviceGate key={data.account.id + data.device.id} data={data} refresh={refresh}>{children}</DeviceGate>;
+}
+
 export function DeviceSettings({ data, refresh, state }) {
   const [devices, setDevices] = useState(null);
   const [error, setError] = useState("");
@@ -181,7 +198,11 @@ export function DeviceSettings({ data, refresh, state }) {
       {backup && <div className="whispr-form">
         <label htmlFor="recovery-key">Copy and save this recovery key</label>
         <input id="recovery-key" className="whispr-secret" readOnly value={backup.secret} spellCheck={false} />
-        <button className="workspace-link" onClick={() => downloadBackup(backup.file)}>Download encrypted file</button>
+        <button className="workspace-link" onClick={() => {
+          downloadBackup(backup.file);
+          state.vault.put("meta", "recovery", { savedAt: Date.now() })
+            .catch(() => setError("The file downloaded, but this browser could not record that it was saved."));
+        }}>Download encrypted file</button>
         <button className="workspace-link ml-4" onClick={() => setBackup(null)}>Hide key</button>
       </div>}
     </div></section>

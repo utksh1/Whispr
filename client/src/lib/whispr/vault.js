@@ -75,5 +75,6 @@ export async function openVault(account) {
         id, scope: makeScope(type), iv: toB64u(iv), ct: toB64u(ct),
       }, storageKey));
     },
+    remove: (type, id) => transaction("records", "readwrite", store => store.delete(makeKey(type, id))),
   };
 }

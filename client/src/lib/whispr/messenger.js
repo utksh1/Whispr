@@ -5,6 +5,8 @@ import { deviceCertStatement, importVerifyKey, nowSeconds, verifyStatement } fro
 
 export const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export const MAX_TEXT_BYTES = 8192;
+/** Mailbox TTL (14 days) plus slack, matching prekey retention. */
+const TOMBSTONE_RETAIN_SECONDS = 21 * 86400;
 const post = (path, body) => apiRequest(path, { method: "POST", body });
 
 export async function loadContact(vault, accountId) {
@@ -100,6 +102,9 @@ async function acceptEnvelope(vault, account, local, keys, row, senders) {
   if (own ? header.peerAccount === account : header.peerAccount !== account) return false;
   const existing = await vault.get("message", messageId);
   if (existing) return existing.sender === header.senderAccount && existing.sourceDevice === header.senderDevice;
+  // A redelivered envelope for a message the user deleted from this browser: acknowledge, do not restore.
+  const tombstone = await vault.get("tombstone", messageId);
+  if (tombstone) return tombstone.peer === (own ? header.peerAccount : header.senderAccount);
   if (!senders.has(header.senderAccount)) {
     const contact = own
       ? { directory: await apiRequest("/v1/accounts/" + account + "/keys"), pin: { identityKey: local.identityKey } }
@@ -123,9 +128,10 @@ async function acceptEnvelope(vault, account, local, keys, row, senders) {
     try { await loadContact(vault, peer); } catch (error) { if (error.status !== 404) throw error; }
   }
   // This single encrypted record is both history and the dedup marker. Commit before ACK.
+  // `receivedAt` is this device's clock; unread state and list order use it instead of the sender's `sentAt`.
   await vault.put("message", messageId, { id: messageId, body: message.payload.body, peer, sentAt: header.sentAt,
-    sourceDevice: header.senderDevice, sender: header.senderAccount, direction: own ? "out" : "in",
-    status: own ? "synced" : "received" });
+    receivedAt: nowSeconds(), sourceDevice: header.senderDevice, sender: header.senderAccount,
+    direction: own ? "out" : "in", status: own ? "synced" : "received" });
   return true;
 }
 
@@ -175,7 +181,31 @@ export async function syncOutbox(vault, account, local, keys) {
     }
   }
 }
+/** Advances the conversation's read marker; never moves it backwards. */
+export async function markRead(vault, peer, at) {
+  const current = await vault.get("read", peer);
+  if (current && current.at >= at) return;
+  await vault.put("read", peer, { peer, at });
+}
 
+/**
+ * Removes a conversation's saved history from this browser only. Queued messages to the peer are
+ * dropped too. Each deleted id leaves a tombstone so a redelivered, not-yet-acknowledged envelope is
+ * not restored; tombstones outlive the mailbox TTL and are then pruned. Call under the account lock.
+ */
+export async function deleteConversation(vault, peer) {
+  const now = nowSeconds();
+  const messages = await vault.list("message");
+  for (const message of messages) {
+    if (message.peer !== peer) continue;
+    await vault.put("tombstone", message.id, { id: message.id, peer, deletedAt: now });
+    await vault.remove("message", message.id);
+  }
+  await vault.remove("read", peer);
+  for (const tombstone of await vault.list("tombstone")) {
+    if (tombstone.deletedAt + TOMBSTONE_RETAIN_SECONDS < now) await vault.remove("tombstone", tombstone.id);
+  }
+}
 
 export async function retryMessage(vault, local, id) {
   const message = await vault.get("message", id);

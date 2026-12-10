@@ -1,0 +1,53 @@
+/**
+ * Browser-level preferences. Only non-secret flags live in localStorage; message content never does.
+ */
+const NOTIFY_KEY = "whispr.notifications";
+
+export const notificationsSupported = () => typeof window !== "undefined" && "Notification" in window;
+
+function readFlag() {
+  try { return localStorage.getItem(NOTIFY_KEY) === "on"; } catch { return false; }
+}
+
+function writeFlag(on) {
+  try {
+    if (on) localStorage.setItem(NOTIFY_KEY, "on");
+    else localStorage.removeItem(NOTIFY_KEY);
+  } catch {
+    // Storage can be unavailable (for example, blocked by the browser); the flag then stays off.
+  }
+}
+
+/** "unsupported" | "blocked" | "on" | "off" */
+export function notificationState() {
+  if (!notificationsSupported()) return "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  return readFlag() && Notification.permission === "granted" ? "on" : "off";
+}
+
+/** Turns background alerts on (asking the browser for permission) or off. Returns the new state. */
+export async function setNotifications(on) {
+  if (!on || !notificationsSupported()) {
+    writeFlag(false);
+    return notificationState();
+  }
+  const permission = await Notification.requestPermission();
+  writeFlag(permission === "granted");
+  return notificationState();
+}
+
+/**
+ * Shows one content-free alert while the tab is in the background. The alert names the sender only;
+ * message text is never passed to the operating system's notification centre.
+ */
+export function notifyNewMessages(senderNames) {
+  if (!senderNames.length || notificationState() !== "on" || document.visibilityState === "visible") return;
+  const unique = [...new Set(senderNames)];
+  const body = unique.length === 1 ? `New message from ${unique[0]}` : `New messages from ${unique.length} people`;
+  try {
+    const alert = new Notification("Whispr", { body, tag: "whispr-new-message", renotify: true });
+    alert.onclick = () => { window.focus(); alert.close(); };
+  } catch {
+    // Some browsers only allow notifications from a service worker; skip the alert there.
+  }
+}

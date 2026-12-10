@@ -27,7 +27,7 @@ async function launch(t, cwd, args, env, url) {
 }
 
 test("browser enrollment, messaging, pairing, recovery and archive import", {
-  skip: process.env.WHISPR_BROWSER_DB !== "1", timeout: 110000,
+  skip: process.env.WHISPR_BROWSER_DB !== "1", timeout: 240000,
 }, async t => {
   const client = resolve(__dirname, "..");
   const api = resolve(client, "../api");
@@ -41,7 +41,8 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await launch(t, api, ["src/server.js"], { ...credentials, NODE_ENV: "development", HOST: "127.0.0.1",
     PORT: apiPort, WHISPR_API_ORIGIN: apiOrigin, WHISPR_WEB_ORIGIN: webOrigin, OIDC_ISSUER: issuer }, apiOrigin + "/readyz");
   await launch(t, client, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", webPort],
-    { NODE_ENV: "development", NEXT_PUBLIC_WHISPR_API_ORIGIN: apiOrigin }, webOrigin + "/app");
+    { NODE_ENV: "development", NEXT_PUBLIC_WHISPR_API_ORIGIN: apiOrigin, WHISPR_NEXT_DIST_DIR: ".next-test" }, webOrigin + "/app");
+  const history = page => page.getByRole("log", { name: "Conversation history" });
 
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -78,11 +79,14 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await alice.getByRole("button", { name: "Send message" }).click();
   await alice.getByText(/· Queued$/).waitFor();
   await alice.context().setOffline(false);
-  await bob.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: "alice" }).click();
-  await bob.getByText("Encrypted hello", { exact: true }).waitFor();
+  const bobInbox = bob.getByRole("navigation", { name: "Conversations" });
+  await bobInbox.getByText("1 unread").waitFor();
+  await bobInbox.getByRole("link", { name: "alice" }).click();
+  await history(bob).getByText("Encrypted hello", { exact: true }).waitFor();
+  await bobInbox.getByText("1 unread").waitFor({ state: "detached" });
   await alice.getByText(/· Delivered$/).waitFor();
   await bob.reload();
-  await bob.getByText("Encrypted hello", { exact: true }).waitFor();
+  await history(bob).getByText("Encrypted hello", { exact: true }).waitFor();
   for (const width of [360, 390, 768, 1024, 1440, 1920]) {
     await bob.setViewportSize({ width, height: 900 });
     assert.equal(await bob.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -93,7 +97,10 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await pair.getByRole("button", { name: "Set up device" }).click();
   const code = pair.getByLabel("Pairing code", { exact: true });
   await code.waitFor();
-  await alice.goto(webOrigin + "/app/security");
+  await alice.goto(webOrigin + "/app/notifications");
+  await alice.getByText("“Alice second” is waiting for approval").waitFor();
+  await alice.getByRole("link", { name: "Review device" }).click();
+  await alice.waitForURL(webOrigin + "/app/security");
   await alice.getByLabel("Pairing code for Alice second").fill("0000 0000 0000 0000");
   await alice.getByRole("button", { name: "Approve device" }).click();
   await alice.getByRole("alert").filter({ hasText: "The pairing code does not match." }).waitFor();
@@ -119,12 +126,19 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await recovered.getByRole("button", { name: "Set up device" }).click();
   await recovered.getByRole("heading", { name: "Messages", exact: true }).waitFor();
 
-  await bob.getByRole("textbox", { name: "Message" }).fill("Message to all Alice devices");
-  await bob.getByRole("button", { name: "Send message" }).click();
+  const bobComposer = bob.getByRole("textbox", { name: "Message" });
+  await bobComposer.fill("Message to all Alice devices");
+  await bobComposer.press("Enter");
+  await history(bob).getByText("Message to all Alice devices", { exact: true }).waitFor();
+  assert.equal(await bobComposer.inputValue(), "");
   for (const device of [pair, recovered]) {
     await device.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: "bob" }).click();
-    await device.getByText("Message to all Alice devices", { exact: true }).waitFor();
+    await history(device).getByText("Message to all Alice devices", { exact: true }).waitFor();
   }
+  recovered.once("dialog", dialog => dialog.accept());
+  await recovered.getByRole("button", { name: "Delete conversation" }).click();
+  await recovered.getByRole("heading", { name: "Open a conversation" }).waitFor();
+  assert.equal(await recovered.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: "bob" }).count(), 0);
   alice.once("dialog", dialog => dialog.accept());
   await alice.getByRole("button", { name: "Revoke Alice second" }).click();
   await pair.getByRole("link", { name: "Go to sign in" }).waitFor();
@@ -140,5 +154,13 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await alice.getByText("Archive imported.", { exact: false }).waitFor();
   await alice.goto(webOrigin + "/app");
   await alice.getByRole("button", { name: "Old conversation" }).click();
-  await alice.getByText("Older message", { exact: true }).waitFor();
+  await history(alice).getByText("Older message", { exact: true }).waitFor();
+
+  await alice.goto(webOrigin + "/app/settings");
+  await alice.getByLabel("Display name").fill("Alice Liddell");
+  await alice.getByRole("button", { name: "Save changes" }).click();
+  await alice.getByText("Profile saved.").waitFor();
+  await bob.goto(webOrigin + "/app/contacts");
+  await bob.getByLabel("Search by handle").fill("alice");
+  await bob.getByRole("link", { name: "Message Alice Liddell" }).waitFor();
 });

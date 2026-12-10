@@ -1,111 +1,83 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { Icon } from "@/components/ui/Icon";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/ui/Icon";
+import { isCurrent, NAV_ITEMS } from "./navigation";
 
-export function TopAppBar({ onLogout }) {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const menuRef = useRef(null);
+const MENU_LINKS = [
+  { label: "Settings", icon: "settings", path: "/app/settings" },
+  { label: "Security & devices", icon: "security", path: "/app/security" },
+  { label: "Help", icon: "help_outline", path: "/app/help" },
+];
+
+function AccountMenu({ onLogout }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const container = useRef(null);
+  const trigger = useRef(null);
 
   useEffect(() => {
-    function handleClickOutside(event) {
-      if (menuRef.current && !menuRef.current.contains(event.target)) {
-        setIsMenuOpen(false);
-      }
+    if (!isOpen) return;
+    function handlePointer(event) {
+      if (!container.current?.contains(event.target)) setIsOpen(false);
     }
-    function handleEscape(event) { if (event.key === "Escape") setIsMenuOpen(false); }
-    document.addEventListener("keydown", handleEscape);
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => { document.removeEventListener("mousedown", handleClickOutside); document.removeEventListener("keydown", handleEscape); };
-  }, []);
+    function handleKey(event) {
+      if (event.key !== "Escape") return;
+      setIsOpen(false);
+      trigger.current?.focus();
+    }
+    document.addEventListener("mousedown", handlePointer);
+    document.addEventListener("keydown", handleKey);
+    container.current?.querySelector("[data-menu-item]")?.focus();
+    return () => {
+      document.removeEventListener("mousedown", handlePointer);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [isOpen]);
 
-  return (
-    <header className="w-full shrink-0 relative z-[100]">
-      <div className="flex h-16 w-full items-center justify-between border-b border-emerald-900/10 bg-white/95 px-6 shadow-sm backdrop-blur-md">
-        <div className="flex items-center gap-4 sm:gap-5">
-          <Link href="/app" className="leading-none">
-            <h1 className="text-xl font-semibold tracking-tight text-emerald-950 font-headline italic sm:text-2xl">Whispr</h1>
-            <p className="hidden text-[10px] uppercase tracking-[0.28em] text-emerald-900/70 sm:block">Encrypted Relay</p>
-          </Link>
-        </div>
+  // A disclosure (not an ARIA menu): it closes when focus leaves it, e.g. tabbing past the last item.
+  function handleBlur(event) {
+    if (!container.current?.contains(event.relatedTarget)) setIsOpen(false);
+  }
 
-        <nav aria-label="Main navigation" className="hidden items-center gap-6 text-sm font-medium text-emerald-950/70 md:flex">
-          <Link className="transition hover:text-emerald-950" href="/app">Messages</Link>
-          <Link className="transition hover:text-emerald-950" href="/app/contacts">Contacts</Link>
-          <Link className="transition hover:text-emerald-950" href="/app/discover">Discover</Link>
-        </nav>
+  return <div className="account-menu" ref={container} onBlur={handleBlur}>
+    <button type="button" ref={trigger} className="topbar-icon" aria-label="Open menu" aria-expanded={isOpen}
+      aria-controls="account-menu-panel" onClick={() => setIsOpen(open => !open)}>
+      <Icon name="more_vert" />
+    </button>
+    {isOpen && <div className="account-menu-panel" id="account-menu-panel">
+      {MENU_LINKS.map(item => <Link key={item.path} href={item.path} data-menu-item onClick={() => setIsOpen(false)}>
+        <Icon name={item.icon} />{item.label}
+      </Link>)}
+      <hr />
+      <button type="button" data-menu-item className="is-danger" onClick={() => { setIsOpen(false); onLogout(); }}>
+        <Icon name="logout" />Sign out
+      </button>
+    </div>}
+  </div>;
+}
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Link
-            href="/app/security"
-            className="hidden items-center gap-2 rounded-full border border-emerald-800/20 bg-emerald-900/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-emerald-950 md:inline-flex transition hover:bg-emerald-900/20"
-          >
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Security
-          </Link>
-
-          <Link
-            href="/app/notifications"
-            className="grid h-9 w-9 place-items-center rounded-xl border border-emerald-900/15 text-emerald-950 transition hover:bg-emerald-900/10 active:scale-95"
-            aria-label="Notifications"
-          >
-            <Icon name="notifications" className="text-lg" />
-          </Link>
-          
-          <Link
-            href="/app/settings"
-            className="grid h-9 w-9 place-items-center rounded-xl border border-emerald-900/15 text-emerald-950 transition hover:bg-emerald-900/10 active:scale-95"
-            aria-label="Open settings"
-          >
-            <Icon name="settings" className="text-lg" />
-          </Link>
-
-          <div className="relative" ref={menuRef}>
-            <button
-              type="button"
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className={`grid h-9 w-9 place-items-center rounded-xl border border-emerald-900/15 text-emerald-950 transition hover:bg-emerald-900/10 active:scale-95 ${isMenuOpen ? "bg-emerald-900/10" : ""}`}
-              aria-label="Open menu"
-              aria-expanded={isMenuOpen}
-            >
-              <Icon name="more_vert" className="text-lg" />
-            </button>
-
-            {isMenuOpen && (
-              <div className="absolute right-0 mt-2 w-48 origin-top-right rounded-2xl border border-emerald-900/10 bg-white p-2 shadow-2xl ring-1 ring-black ring-opacity-5 focus:outline-none animate-in fade-in zoom-in duration-200">
-                <Link
-                  href="/app/settings"
-                  onClick={() => setIsMenuOpen(false)}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-emerald-950 transition hover:bg-emerald-900/5"
-                >
-                  <Icon name="settings" className="text-base text-emerald-800" />
-                  <span>Settings</span>
-                </Link>
-                <Link
-                  href="/app/help"
-                  onClick={() => setIsMenuOpen(false)}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-emerald-950 transition hover:bg-emerald-900/5"
-                >
-                  <Icon name="help_outline" className="text-base text-emerald-800" />
-                  <span>Help & Support</span>
-                </Link>
-                <div className="my-1 h-px bg-emerald-900/5" />
-                <button
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    onLogout();
-                  }}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-red-600 transition hover:bg-red-50"
-                >
-                  <Icon name="logout" className="text-base" />
-                  <span>Logout</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    </header>
-  );
+export function TopAppBar({ onLogout }) {
+  const pathname = usePathname();
+  return <header className="topbar">
+    <Link href="/app" className="topbar-brand" aria-label="Whispr home">
+      <span className="brand-mark" aria-hidden="true">w</span>
+      <span>whispr<span className="brand-dot">.</span></span>
+    </Link>
+    <nav aria-label="Main navigation" className="topbar-nav">
+      {NAV_ITEMS.slice(0, 3).map(item => <Link key={item.path} href={item.path}
+        aria-current={isCurrent(pathname, item.path) ? "page" : undefined}>{item.label}</Link>)}
+    </nav>
+    <div className="topbar-actions">
+      <Link href="/app/security" className="topbar-pill" aria-current={isCurrent(pathname, "/app/security") ? "page" : undefined}>
+        <span aria-hidden="true" />Security
+      </Link>
+      <Link href="/app/settings" className="topbar-icon" aria-label="Settings"
+        aria-current={isCurrent(pathname, "/app/settings") ? "page" : undefined}>
+        <Icon name="settings" />
+      </Link>
+      <AccountMenu onLogout={onLogout} />
+    </div>
+  </header>;
 }

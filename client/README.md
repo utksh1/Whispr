@@ -8,6 +8,21 @@ The Next.js client supports Google sign-in, device enrollment and pairing, conta
 2. Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_WHISPR_API_ORIGIN` to the browser-accessible API origin, for example `http://127.0.0.1:8080`. Keep frontend and API on the same site for the session cookie. Production uses HTTPS and a real Google OAuth client configured only on the API server.
 3. Run `npm install` and `npm run dev -- --hostname 127.0.0.1`. Open `http://127.0.0.1:3000` in a browser with Web Crypto, Web Locks and IndexedDB.
 
+## Screens
+
+| Route | What it does |
+|---|---|
+| `/app` | Sign-in, profile setup, device setup, then Messages: conversation list with previews and unread counts, day-grouped thread, safety-number check, Enter-to-send composer, delete-from-this-browser. On phones the list and thread are separate views. |
+| `/app/contacts` | Directory search by handle, plus contacts saved on this browser with their verification state. |
+| `/app/notifications` | Activity: devices waiting for approval, unsent messages, unread conversations, and a reminder if no recovery file was saved from this browser. |
+| `/app/settings` | Edit display name and handle, optional background message alerts (sender name only, never message text), sign out. |
+| `/app/security` | Approve and revoke devices, create a recovery file, import an older archive. |
+| `/app/help` | How delivery states, safety numbers, pairing and local history work. |
+
+Code layout: `src/lib/whispr/` holds protocol, vault and pure helpers (`conversations.js` is unit-tested); `src/components/messenger/` is the inbox; `src/components/account/` holds the profile form and activity feed; `src/components/ui/` holds the app shell and device setup.
+
+## How history behaves
+
 Messages are encrypted in IndexedDB and synchronized while the Messages screen is open. Delivery appears only after a recipient device acknowledges a durable write. Browser storage can be cleared or evicted. Pairing and identity recovery establish a new device without copying old history. To recover identity, create a recovery file in Security and store its random recovery key separately. Setting up a fresh device with both items preserves the account identity. Resetting without them replaces that identity and revokes the old devices.
 
 ## Import legacy history
@@ -31,4 +46,4 @@ cd api
 WHISPR_BROWSER_DB=1 sh scripts/with-test-db.sh node --test ../client/browser-tests/messaging.browser.cjs
 ```
 
-The disposable environment covers app and database behavior but uses the local OIDC provider. Verify a live Google OAuth client against a configured HTTPS staging environment before release.
+The test starts its own Next dev server with `WHISPR_NEXT_DIST_DIR=.next-test`, so it can run while your own `npm run dev` is open. The disposable environment covers app and database behavior but uses the local OIDC provider. Verify a live Google OAuth client against a configured HTTPS staging environment before release.

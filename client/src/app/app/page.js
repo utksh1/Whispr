@@ -1,35 +1,24 @@
 "use client";
 
-import { Suspense, useState } from "react";
-import { DeviceGate } from "@/components/ui/DeviceGate";
-import { Messenger } from "@/components/ui/Messenger";
+import { Suspense } from "react";
+import { ProfileForm } from "@/components/account/ProfileForm";
+import { Messenger } from "@/components/messenger/Messenger";
 import { AccountShell } from "@/components/ui/AccountShell";
-import { apiRequest, startGoogleSignIn } from "@/lib/whispr/api";
+import { DeviceGate } from "@/components/ui/DeviceGate";
+import { startGoogleSignIn } from "@/lib/whispr/api";
 import { useAccount } from "@/lib/whispr/use-account";
 
 function ProfileSetup({ refresh }) {
-  const [handle, setHandle] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function submit(event) {
-    event.preventDefault(); setBusy(true); setError("");
-    try { await apiRequest("/v1/me/profile", { method: "PUT", body: { handle, displayName } }); await refresh(); }
-    catch (err) { setError(err.code === "handle_taken" ? "That handle is already in use." : "Could not save your profile. Check your details and try again."); }
-    finally { setBusy(false); }
-  }
-  return <><p className="workspace-kicker">GET STARTED / PROFILE</p><h1>Make it yours.</h1><p className="workspace-lede">Choose how you appear in the Whispr directory.</p>
-    <form className="auth-panel auth-form profile-form" onSubmit={submit}>
-      <label>Display name<input required minLength={1} maxLength={64} value={displayName} onChange={e => setDisplayName(e.target.value)} autoComplete="nickname" /></label>
-      <label>Handle<input required minLength={3} maxLength={32} pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{2,31}" value={handle} onChange={e => setHandle(e.target.value.toLowerCase())} autoComplete="username" aria-describedby="handle-hint" /></label>
-      <p id="handle-hint" className="workspace-note">3–32 letters, numbers, underscores or hyphens; start with a letter or number.</p>
-      {error && <p role="alert" className="auth-error">{error}</p>}
-      <button className="auth-submit" disabled={busy}>{busy ? "Saving…" : "Save profile"}<span>↗</span></button>
-    </form></>;
+  return <>
+    <p className="workspace-kicker">GET STARTED / PROFILE</p>
+    <h1>Make it yours.</h1>
+    <p className="workspace-lede">Choose how you appear in the Whispr directory. People find you by your handle.</p>
+    <ProfileForm onSaved={refresh} />
+  </>;
 }
 
 function SignedIn() {
-  return <AccountShell>{(data, refresh) => !data.profile ? <ProfileSetup refresh={refresh} /> :
+  return <AccountShell wide>{(data, refresh) => !data.profile ? <ProfileSetup refresh={refresh} /> :
     <DeviceGate key={data.account.id + (data.device?.id || "")} data={data} refresh={refresh}>
       {state => <Suspense fallback={<p role="status">Loading messages…</p>}>
         <Messenger data={data} refresh={refresh} state={state} />
