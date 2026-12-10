@@ -2,7 +2,7 @@ import "./globals.css";
 
 export const metadata = {
   title: "Whispr",
-  description: "Zero-trust encrypted chat MVP",
+  description: "Whispr is an encrypted messaging project under active development.",
 };
 
 export default function RootLayout({ children }) {

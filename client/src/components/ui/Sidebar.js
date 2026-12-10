@@ -10,10 +10,11 @@ export function Sidebar({ contacts, selectedPeer, onSelectPeer }) {
       <div className="mb-8 px-4">
         <h2 className="text-xl font-semibold tracking-tight text-on-surface mb-6">Recent Whispers</h2>
         {contacts.map((contact) => (
-          <div
+          <button
+            type="button"
             key={contact.$id || contact.username}
             onClick={() => onSelectPeer(contact)}
-            className={`flex items-center gap-4 p-4 rounded-2xl mb-2 cursor-pointer transition-all ${
+            className={`w-full text-left flex items-center gap-4 p-4 rounded-2xl mb-2 cursor-pointer transition-all ${
               selectedPeer?.username === contact.username
                 ? "bg-surface-container-lowest shadow-[0_10px_30px_rgba(48,51,51,0.04)]"
                 : "hover:bg-surface-container-highest"
@@ -34,7 +35,7 @@ export function Sidebar({ contacts, selectedPeer, onSelectPeer }) {
                 {contact.hasPublicKey ? "Encrypted connection" : "Waiting for key..."}
               </p>
             </div>
-          </div>
+          </button>
         ))}
       </div>
     </aside>

@@ -37,38 +37,19 @@ export function ChatWindow({
   return (
     <section className="flex-1 flex flex-col bg-surface relative overflow-hidden">
       {/* Chat Header */}
-      <div className="px-8 py-6 flex items-center justify-between z-10 bg-surface/80 backdrop-blur-md">
-        <div 
-          className="flex items-center gap-4 cursor-pointer hover:opacity-80 transition-opacity"
-          onClick={() => alert(`Viewing profile for ${peer?.username || "Whispr"}`)}
-        >
+      <div className="px-4 sm:px-8 py-4 flex items-center justify-between z-10 bg-surface/80 backdrop-blur-md">
+        <div className="flex items-center gap-4 min-w-0">
           <div className="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center font-bold">
             {peer?.username?.[0]?.toUpperCase() || "W"}
           </div>
           <div>
-            <h2 className="text-2xl font-bold tracking-tight text-on-surface">{peer?.username || "Whispr"}</h2>
+            <h2 className="text-lg sm:text-2xl font-bold tracking-tight text-on-surface">{peer?.username || "Whispr"}</h2>
             <p className={`text-sm font-light ${peer?.hasPublicKey ? "text-emerald-600" : "text-on-surface-variant"}`}>
               {peer?.hasPublicKey ? "Encrypted connection ready" : "Waiting for secure key..."}
             </p>
           </div>
         </div>
         <div className="flex gap-4">
-          <button 
-            type="button" 
-            onClick={() => alert("Search feature coming soon!")}
-            className="text-outline cursor-pointer hover:text-on-surface transition-colors" 
-            aria-label="Search conversation"
-          >
-            <Icon name="search" className="text-2xl" />
-          </button>
-          <button 
-            type="button" 
-            onClick={() => alert("Conversation details coming soon!")}
-            className="text-outline cursor-pointer hover:text-on-surface transition-colors" 
-            aria-label="Conversation info"
-          >
-            <Icon name="info" className="text-2xl" />
-          </button>
           <button
             type="button"
             onClick={onDeleteConversation}
@@ -87,7 +68,7 @@ export function ChatWindow({
         className="flex-1 overflow-y-auto px-6 py-4 flex flex-col space-y-6"
       >
         <div className="flex justify-center my-4">
-          <span className="text-xs uppercase tracking-widest text-on-surface-variant font-label">Conversation Secured</span>
+          <span className="text-xs uppercase tracking-widest text-on-surface-variant font-label">Messages are encrypted in your browser</span>
         </div>
 
         {messages.map((msg, idx) => {
@@ -129,10 +110,6 @@ export function ChatWindow({
         className="bg-surface z-10"
       >
         <div className="flex items-center gap-4 bg-surface px-6 py-4 border-t border-outline-variant/20 focus-within:bg-surface-container-low transition-all">
-          <label className="text-outline cursor-pointer hover:text-on-surface transition-colors" aria-label="Add attachment">
-            <Icon name="add" className="text-2xl" />
-            <input type="file" className="hidden" onChange={(e) => alert("File upload coming soon: " + e.target.files[0]?.name)} />
-          </label>
           <input 
             className="flex-1 bg-transparent border-none focus:ring-0 text-on-surface font-body placeholder:text-on-surface-variant/50" 
             placeholder={
@@ -143,11 +120,13 @@ export function ChatWindow({
                 : "Whisper something..."
             }
             type="text"
+            aria-label="Message"
             value={messageDraft}
             onChange={(e) => onMessageChange(e.target.value)}
           />
           <button 
             type="submit"
+            aria-label="Send message"
             disabled={!messageDraft.trim() || isBusy || isDeletingConversation || !canSend}
             className="bg-primary hover:bg-primary-dim text-on-primary rounded-full w-10 h-10 flex items-center justify-center transition-colors shadow-[0_5px_15px_rgba(91,97,80,0.2)] disabled:opacity-50"
           >

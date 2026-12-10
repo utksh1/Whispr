@@ -17,14 +17,15 @@ export function BottomNavBar() {
 
   return (
     <nav className="md:hidden fixed bottom-0 w-full z-50 pt-2 pb-safe shadow-[0_-10px_40px_rgba(48,51,51,0.04)] bg-surface/90 dark:bg-on-background/90 backdrop-blur-2xl">
-      <div className="flex justify-around items-center px-10 pb-8">
+      <div className="flex justify-around items-center px-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         {navItems.map((item) => {
           const isActive = pathname === item.path;
           return (
             <Link 
               key={item.label}
+              aria-current={isActive ? "page" : undefined}
               href={item.path}
-              className={`flex flex-col items-center justify-center p-4 transition-all ease-out cursor-pointer active:scale-90 ${
+              className={`flex flex-col items-center justify-center px-2 py-2 min-w-0 transition-all ease-out cursor-pointer active:scale-90 ${
                 isActive 
                 ? "bg-primary-container text-primary rounded-full mb-2" 
                 : "text-on-surface/40 hover:text-primary"

@@ -2,13 +2,11 @@
 
 import { useState, useRef, useEffect } from "react";
 import { Icon } from "@/components/ui/Icon";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 export function TopAppBar({ onLogout }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef(null);
-  const router = useRouter();
 
   useEffect(() => {
     function handleClickOutside(event) {
@@ -16,19 +14,27 @@ export function TopAppBar({ onLogout }) {
         setIsMenuOpen(false);
       }
     }
+    function handleEscape(event) { if (event.key === "Escape") setIsMenuOpen(false); }
+    document.addEventListener("keydown", handleEscape);
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    return () => { document.removeEventListener("mousedown", handleClickOutside); document.removeEventListener("keydown", handleEscape); };
   }, []);
 
   return (
     <header className="w-full shrink-0 relative z-[100]">
       <div className="flex h-16 w-full items-center justify-between border-b border-emerald-900/10 bg-white/95 px-6 shadow-sm backdrop-blur-md">
         <div className="flex items-center gap-4 sm:gap-5">
-          <div className="leading-none cursor-pointer" onClick={() => router.push("/app")}>
+          <Link href="/app" className="leading-none">
             <h1 className="text-xl font-semibold tracking-tight text-emerald-950 font-headline italic sm:text-2xl">Whispr</h1>
             <p className="hidden text-[10px] uppercase tracking-[0.28em] text-emerald-900/70 sm:block">Encrypted Relay</p>
-          </div>
+          </Link>
         </div>
+
+        <nav aria-label="Main navigation" className="hidden items-center gap-6 text-sm font-medium text-emerald-950/70 md:flex">
+          <Link className="transition hover:text-emerald-950" href="/app">Messages</Link>
+          <Link className="transition hover:text-emerald-950" href="/app/contacts">Contacts</Link>
+          <Link className="transition hover:text-emerald-950" href="/app/discover">Discover</Link>
+        </nav>
 
         <div className="flex items-center gap-2 sm:gap-3">
           <Link
@@ -36,7 +42,7 @@ export function TopAppBar({ onLogout }) {
             className="hidden items-center gap-2 rounded-full border border-emerald-800/20 bg-emerald-900/10 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-emerald-950 md:inline-flex transition hover:bg-emerald-900/20"
           >
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Secured
+            Security
           </Link>
 
           <Link
@@ -61,6 +67,7 @@ export function TopAppBar({ onLogout }) {
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className={`grid h-9 w-9 place-items-center rounded-xl border border-emerald-900/15 text-emerald-950 transition hover:bg-emerald-900/10 active:scale-95 ${isMenuOpen ? "bg-emerald-900/10" : ""}`}
               aria-label="Open menu"
+              aria-expanded={isMenuOpen}
             >
               <Icon name="more_vert" className="text-lg" />
             </button>
