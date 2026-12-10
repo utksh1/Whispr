@@ -12,6 +12,10 @@
 				delete code
 				delete state
 				delete iss
+				# Presigned media URLs are bearer capabilities until they expire (sites/../media/media.caddy).
+				delete X-Amz-Signature
+				delete X-Amz-Credential
+				delete X-Amz-Security-Token
 			}
 			request>remote_ip ip_mask 16 32
 			request>client_ip ip_mask 16 32
@@ -41,3 +45,5 @@
 
 # CADDY_SITES selects which site files load: `api.caddy` (web on Vercel) or `*.caddy` (web here).
 import /etc/caddy/sites/{$CADDY_SITES}
+# CADDY_MEDIA selects the media store site: `none.caddy` (no media, or a hosted S3) or `media.caddy`.
+import /etc/caddy/media/{$CADDY_MEDIA}

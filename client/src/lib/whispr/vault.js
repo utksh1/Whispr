@@ -75,6 +75,22 @@ export async function openVault(account) {
         id, scope: makeScope(type), iv: toB64u(iv), ct: toB64u(ct),
       }, storageKey));
     },
+    /** Binary records (media). Stored as raw ciphertext, not base64, so large files are not inflated. */
+    async getBytes(type, id) {
+      const storageKey = makeKey(type, id);
+      const row = await transaction("records", "readonly", store => store.get(storageKey));
+      if (!row?.bin) return undefined;
+      return new Uint8Array(await crypto.subtle.decrypt({
+        name: "AES-GCM", iv: fromB64u(row.iv), additionalData: utf8(storageKey),
+      }, key, row.bin));
+    },
+    async putBytes(type, id, bytes) {
+      const storageKey = makeKey(type, id);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const bin = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(storageKey) }, key, bytes);
+      await transaction("records", "readwrite", store => store.put({ id, scope: makeScope(type), iv: toB64u(iv), bin },
+        storageKey));
+    },
     remove: (type, id) => transaction("records", "readwrite", store => store.delete(makeKey(type, id))),
   };
 }

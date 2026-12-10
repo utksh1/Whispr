@@ -2,6 +2,7 @@
 
 import { memo, useLayoutEffect, useRef } from "react";
 import { clockTime, groupByDay } from "@/lib/whispr/conversations";
+import { Attachment } from "./Attachment";
 
 const STATUS_LABELS = {
   queued: "Queued", accepted: "Sent", delivered: "Delivered", expired: "Delivery expired",
@@ -16,13 +17,14 @@ const FAILURE_HINTS = {
 };
 const STICK_TO_BOTTOM_PX = 120;
 
-function Message({ message, onRetry }) {
+function Message({ message, onRetry, onLoadMedia }) {
   const outgoing = message.direction === "out";
   const label = outgoing ? STATUS_LABELS[message.status] : null;
   const failed = outgoing && message.status === "failed";
   const date = new Date(message.sentAt * 1000);
   return <li className={`bubble${outgoing ? " from-me" : ""}${failed ? " is-failed" : ""}`}>
-    <p>{message.body}</p>
+    {message.attachment && onLoadMedia && <Attachment attachment={message.attachment} load={onLoadMedia} />}
+    {message.body && <p>{message.body}</p>}
     <small><time dateTime={date.toISOString()} title={date.toLocaleString()}>{clockTime(message.sentAt)}</time>
       {label && " · " + label}</small>
     {failed && FAILURE_HINTS[message.failure] && <small className="bubble-hint">{FAILURE_HINTS[message.failure]}</small>}
@@ -34,7 +36,7 @@ function Message({ message, onRetry }) {
  * Scrollable, day-grouped history. Keeps the view pinned to the newest message unless the reader has
  * scrolled up; always jumps to the bottom when a different conversation opens.
  */
-export const Thread = memo(function Thread({ threadKey, messages, onRetry, emptyTitle, emptyText }) {
+export const Thread = memo(function Thread({ threadKey, messages, onRetry, onLoadMedia, emptyTitle, emptyText }) {
   const scroller = useRef(null);
   const openedKey = useRef(null);
   const lastCount = useRef(0);
@@ -56,7 +58,8 @@ export const Thread = memo(function Thread({ threadKey, messages, onRetry, empty
         {groupByDay(messages).map(group => <div key={group.day} className="day-group">
           <h3 className="day-divider"><span>{group.label}</span></h3>
           <ol>{group.messages.map((message, index) =>
-            <Message key={message.id || `${group.day}:${index}`} message={message} onRetry={onRetry} />)}</ol>
+            <Message key={message.id || `${group.day}:${index}`} message={message} onRetry={onRetry}
+              onLoadMedia={onLoadMedia} />)}</ol>
         </div>)}
       </div>}
   </div>;

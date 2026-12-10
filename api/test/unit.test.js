@@ -4,6 +4,7 @@ import test from 'node:test';
 import { databaseConfig, serverConfig } from '../src/config.js';
 import { healthServer } from '../src/http.js';
 import { migrations, checkHistory } from '../src/schema.js';
+import { objectStorage, presignUrl, storageConfig } from '../src/storage.js';
 
 const env = {
   DB_HOST: 'database.example', DB_NAME: 'whispr',
@@ -63,4 +64,36 @@ test('health routes separate liveness from readiness and hide database details',
   assert.equal((await fetch(base + '/app')).status, 404);
   drain();
   assert.equal((await fetch(base + '/readyz')).status, 503);
+});
+
+test('presigned URLs match the AWS Signature Version 4 reference example', () => {
+  // https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html
+  const url = presignUrl({ method: 'GET', url: 'https://examplebucket.s3.amazonaws.com/test.txt', region: 'us-east-1',
+    accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', expires: 86400,
+    now: new Date('2013-05-24T00:00:00Z') });
+  assert.equal(new URL(url).searchParams.get('X-Amz-Signature'),
+    'aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404');
+  assert.throws(() => presignUrl({ method: 'GET', url: 'https://s3.test/b/k', region: 'r', accessKeyId: 'a',
+    secretAccessKey: 's', expires: 8 * 86400 }), /invalid_expiry/);
+});
+
+test('upload URLs sign the exact size and use the public endpoint; storage settings are validated', () => {
+  const media = { MEDIA_S3_ENDPOINT: 'http://seaweedfs:8333', MEDIA_S3_PUBLIC_ENDPOINT: 'https://media.example.com',
+    MEDIA_S3_BUCKET: 'whispr-media', MEDIA_S3_ACCESS_KEY_ID: 'access', MEDIA_S3_SECRET_ACCESS_KEY: 'secret' };
+  assert.equal(storageConfig({}), null);
+  const config = storageConfig(media);
+  assert.deepEqual({ endpoint: config.endpoint, publicEndpoint: config.publicEndpoint, region: config.region },
+    { endpoint: 'http://seaweedfs:8333', publicEndpoint: 'https://media.example.com', region: 'us-east-1' });
+  const upload = new URL(objectStorage(config).uploadUrl('media/abc', 1234, 900));
+  assert.equal(upload.origin + upload.pathname, 'https://media.example.com/whispr-media/media/abc');
+  assert.equal(upload.searchParams.get('X-Amz-SignedHeaders'), 'content-length;content-type;host');
+  assert.equal(upload.searchParams.get('X-Amz-Expires'), '900');
+  // The endpoint is the switch: an example .env with only a bucket name leaves media off instead of failing.
+  assert.equal(storageConfig({ MEDIA_S3_BUCKET: 'whispr-media', MEDIA_S3_REGION: 'us-east-1' }), null);
+  assert.equal(storageConfig({ ...media, MEDIA_S3_BUCKET: '' }).bucket, 'whispr-media');
+  assert.throws(() => storageConfig({ ...media, MEDIA_S3_SECRET_ACCESS_KEY: '' }), /must be set with MEDIA_S3_ENDPOINT/);
+  assert.throws(() => storageConfig({ ...media, MEDIA_S3_BUCKET: 'Bad_Bucket' }), /valid bucket/);
+  assert.throws(() => storageConfig({ ...media, MEDIA_S3_ENDPOINT: 'http://seaweedfs:8333/path' }), /bare http/);
+  assert.throws(() => storageConfig({ ...media, MEDIA_S3_PUBLIC_ENDPOINT: 'http://media.example.com',
+    NODE_ENV: 'production' }), /https in production/);
 });

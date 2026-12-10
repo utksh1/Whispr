@@ -5,6 +5,7 @@ import { authConfig, googleOidc } from './google-oidc.js';
 import { logger } from './log.js';
 import { pushConfig } from './push.js';
 import { migrations } from './schema.js';
+import { storageConfig } from './storage.js';
 
 const SHUTDOWN_DEADLINE_MS = 10_000;
 const log = logger();
@@ -19,7 +20,9 @@ try {
   const provider = googleOidc(settings ?? {}, { issuer: settings?.issuer, allowHttp: settings?.issuer?.startsWith('http:') });
   const push = pushConfig(process.env);
   if (!push) log.info('push_disabled');
-  const app = createApp({ pool, settings, provider, expectedMigrations, listenConfig: runtime, log, push });
+  const media = storageConfig(process.env);
+  if (!media) log.info('media_disabled');
+  const app = createApp({ pool, settings, provider, expectedMigrations, listenConfig: runtime, log, push, media });
 
   let stopping = false;
   const shutdown = () => {

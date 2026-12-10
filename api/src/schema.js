@@ -36,6 +36,8 @@ export const REQUIRED_GRANTS = [
   ['push_subscriptions', 'SELECT'], ['push_subscriptions', 'INSERT'], ['push_subscriptions', 'DELETE'],
   ['push_subscriptions.endpoint', 'UPDATE'],
   ['history_parts', 'SELECT'], ['history_parts', 'INSERT'], ['history_parts', 'DELETE'],
+  ['media_objects', 'SELECT'], ['media_objects', 'INSERT'], ['media_objects', 'DELETE'],
+  ['media_objects.completed_at', 'UPDATE'], ['media_objects.expires_at', 'UPDATE'],
 ];
 
 function grantCheck([target, privilege]) {

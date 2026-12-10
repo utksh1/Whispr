@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 import { filterConversations, listTime } from "@/lib/whispr/conversations";
+import { attachmentLabel } from "@/lib/whispr/media";
 import { Avatar } from "./Avatar";
 
 function ConversationLink({ item, selected, onNavigate }) {
-  const preview = item.last.direction === "out" ? `You: ${item.last.body}` : item.last.body;
+  const text = item.last.body || (item.last.attachment ? attachmentLabel(item.last.attachment) : "");
+  const preview = item.last.direction === "out" ? `You: ${text}` : text;
   return <Link href={"/app?peer=" + item.accountId} className="conversation-item"
     aria-current={selected ? "page" : undefined} onClick={onNavigate}>
     <Avatar name={item.displayName} />

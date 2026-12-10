@@ -13,7 +13,8 @@
     "test:db": "scripts/with-test-db.sh node --test test/postgres.test.js",
     "test:integration": "scripts/with-test-db.sh node --test --test-concurrency=1 test/messaging.test.js",
     "dev:mock-oidc": "node dev/mock-oidc.js",
-    "push:keys": "node scripts/vapid-keys.js"
+    "push:keys": "node scripts/vapid-keys.js",
+    "media:setup": "node src/media-setup.js"
   },
   "dependencies": {
     "openid-client": "6.9.1",

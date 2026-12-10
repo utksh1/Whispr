@@ -36,6 +36,10 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   const apiOrigin = "http://127.0.0.1:" + apiPort;
   const webOrigin = "http://127.0.0.1:" + webPort;
   execFileSync(process.execPath, ["src/migrate.js"], { cwd: api, stdio: "pipe" });
+  // scripts/with-test-db.sh also starts an S3-compatible store; let this run's web origin use it.
+  assert.ok(process.env.MEDIA_S3_ENDPOINT, "run through api/scripts/with-test-db.sh");
+  execFileSync(process.execPath, ["src/media-setup.js"], { cwd: api, stdio: "pipe",
+    env: { ...process.env, WHISPR_WEB_ORIGIN: webOrigin } });
   const credentials = { GOOGLE_CLIENT_ID: "whispr-local", GOOGLE_CLIENT_SECRET: "disposable-test-secret" };
   await launch(t, api, ["dev/mock-oidc.js"], { ...credentials, NODE_ENV: "development", MOCK_OIDC_PORT: oidcPort }, issuer + "/jwks");
   await launch(t, api, ["src/server.js"], { ...credentials, NODE_ENV: "development", HOST: "127.0.0.1",
@@ -141,6 +145,17 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
     await device.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: "bob" }).click();
     await history(device).getByText("Message to all Alice devices", { exact: true }).waitFor();
   }
+  // A photo is compressed and encrypted in Bob's browser, stored as ciphertext, and decrypted on Alice's device.
+  await bob.locator("#message-file").setInputFiles({ name: "pixel.png", mimeType: "image/png", buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
+  await bob.getByText("pixel.png", { exact: true }).waitFor();
+  await bobComposer.fill("A photo for Alice");
+  await bobComposer.press("Enter");
+  await history(bob).getByText("A photo for Alice", { exact: true }).waitFor();
+  const photo = history(pair).getByRole("img", { name: /^pixel\./ });
+  await photo.waitFor();
+  assert.ok(await photo.evaluate(image => image.complete && image.naturalWidth === 1), "the decrypted photo renders");
+
   recovered.once("dialog", dialog => dialog.accept());
   await recovered.getByRole("button", { name: "Delete conversation" }).click();
   await recovered.getByRole("heading", { name: "Open a conversation" }).waitFor();
@@ -201,7 +216,9 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await history(bob).getByText("Message to all Alice devices", { exact: true }).waitFor();
   const privateText = "notification privacy check";
   await bob.getByRole("textbox", { name: "Message" }).fill(privateText);
-  await bob.getByRole("textbox", { name: "Message" }).press("Enter");
+  // Click (not Enter): Playwright waits until Send is enabled, i.e. until the contact check has finished.
+  await bob.getByRole("button", { name: "Send message" }).click();
+  await history(bob).getByText(privateText, { exact: true }).waitFor();
   await alice.waitForFunction(() => window.__whisprNotifications.length > 0);
   const notice = await alice.evaluate(() => window.__whisprNotifications.at(-1));
   assert.equal(notice.title, "Whispr");

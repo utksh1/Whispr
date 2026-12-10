@@ -2,7 +2,8 @@
 # Usage and operations: deploy/README.md. Run from the repository root:
 #   docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
 # To serve the Next.js client from this host instead of Vercel, add `--profile web`
-# and set CADDY_SITES='*.caddy' in deploy/.env.
+# and set CADDY_SITES='*.caddy' in deploy/.env. To self-host encrypted media (photos and files),
+# add `--profile media` and set CADDY_MEDIA=media.caddy (deploy/README.md §4).
 name: whispr
 
 x-db-connection: &db-connection
@@ -93,6 +94,12 @@ services:
       WEB_PUSH_PUBLIC_KEY: ${WEB_PUSH_PUBLIC_KEY:-}
       WEB_PUSH_PRIVATE_KEY: ${WEB_PUSH_PRIVATE_KEY:-}
       WEB_PUSH_SUBJECT: ${WEB_PUSH_SUBJECT:-}
+      MEDIA_S3_ENDPOINT: ${MEDIA_S3_ENDPOINT:-}
+      MEDIA_S3_PUBLIC_ENDPOINT: ${MEDIA_S3_PUBLIC_ENDPOINT:-}
+      MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-}
+      MEDIA_S3_REGION: ${MEDIA_S3_REGION:-}
+      MEDIA_S3_ACCESS_KEY_ID: ${MEDIA_S3_ACCESS_KEY_ID:-}
+      MEDIA_S3_SECRET_ACCESS_KEY: ${MEDIA_S3_SECRET_ACCESS_KEY:-}
     volumes:
       - ./secrets/db-ca.crt:/run/whispr/db-ca.crt:ro
     depends_on:
@@ -105,7 +112,38 @@ services:
       retries: 12
     restart: unless-stopped
     logging: *logging
-    networks: [edge, data]
+    networks: [edge, data, store]
+
+  # Self-hosted S3-compatible store for encrypted media (Apache-2.0 SeaweedFS). Holds ciphertext only.
+  media:
+    <<: *hardening
+    profiles: [media]
+    image: chrislusf/seaweedfs:3.97
+    # The keys reach the store as environment variables and are written to a tmpfs, never to disk. It refuses
+    # to start without real keys: SeaweedFS would otherwise accept requests signed with empty credentials.
+    # Master, volume and filer listen on loopback only; just the S3 gateway (which checks signatures) is reachable.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        case "$$MEDIA_KEY$$MEDIA_SECRET" in *[!A-Za-z0-9]*) echo 'media keys must be letters and digits' >&2; exit 1;; esac;
+        [ $${#MEDIA_KEY} -ge 16 ] && [ $${#MEDIA_SECRET} -ge 32 ] ||
+        { echo 'set MEDIA_S3_ACCESS_KEY_ID (16+ chars) and MEDIA_S3_SECRET_ACCESS_KEY (32+ chars)' >&2; exit 1; };
+        printf '{"identities":[{"name":"whispr","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read","Write","List","Admin"]}]}'
+        "$$MEDIA_KEY" "$$MEDIA_SECRET" > /tmp/s3.json &&
+        exec weed server -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3 -s3.ip.bind=0.0.0.0 -s3.port=8333
+        -s3.config=/tmp/s3.json -s3.allowedOrigins="$$WEB_ORIGIN"
+        -master.raftHashicorp -master.raftBootstrap -master.electionTimeout=1s
+    environment:
+      MEDIA_KEY: ${MEDIA_S3_ACCESS_KEY_ID:-}
+      MEDIA_SECRET: ${MEDIA_S3_SECRET_ACCESS_KEY:-}
+      WEB_ORIGIN: https://${WEB_DOMAIN:?Set WEB_DOMAIN in deploy/.env}
+    tmpfs: ["/tmp:size=64m"]
+    volumes:
+      - media-data:/data
+    restart: unless-stopped
+    logging: *logging
+    # Only the API and Caddy can reach the store, on a network with no internet access.
+    networks: [store]
 
   web:
     <<: *hardening
@@ -127,6 +165,10 @@ services:
       API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN in deploy/.env}
       WEB_DOMAIN: ${WEB_DOMAIN:?Set WEB_DOMAIN in deploy/.env}
       CADDY_SITES: ${CADDY_SITES:-api.caddy}
+      CADDY_MEDIA: ${CADDY_MEDIA:-none.caddy}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:-}
+      # The browser-facing media origin for the web CSP; empty when media is off.
+      MEDIA_ORIGIN: ${MEDIA_S3_PUBLIC_ENDPOINT:-${MEDIA_S3_ENDPOINT:-}}
     ports: ["80:80", "443:443", "443:443/udp"]
     # Internet-facing: root inside the container only to bind 80/443, with that one capability.
     read_only: true
@@ -137,20 +179,24 @@ services:
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy/sites:/etc/caddy/sites:ro
+      - ./caddy/media:/etc/caddy/media:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
       api: { condition: service_healthy }
     restart: unless-stopped
     logging: *logging
-    networks: [edge]
+    networks: [edge, store]
 
 networks:
   edge: {}
   data:
+    internal: true
+  store:
     internal: true
 
 volumes:
   db-data: {}
   caddy-data: {}
   caddy-config: {}
+  media-data: {}

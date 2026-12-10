@@ -7,8 +7,8 @@
 		Referrer-Policy no-referrer
 		# Baseline policy for the self-hosted client. Next.js injects inline bootstrap scripts, so
 		# script-src needs 'unsafe-inline' until the client sets a nonce-based CSP itself
-		# (SYSTEM_DESIGN.md §3). connect-src still pins every network request to the API.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://{$API_DOMAIN} wss://{$API_DOMAIN}; object-src 'none'; base-uri 'none'; form-action 'self' https://{$API_DOMAIN}; frame-ancestors 'none'"
+		# (SYSTEM_DESIGN.md §3). connect-src pins network requests to the API and the encrypted media store.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://{$API_DOMAIN} wss://{$API_DOMAIN} {$MEDIA_ORIGIN}; object-src 'none'; base-uri 'none'; form-action 'self' https://{$API_DOMAIN}; frame-ancestors 'none'"
 		X-Frame-Options DENY
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server

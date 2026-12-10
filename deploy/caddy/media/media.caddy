@@ -1,0 +1,58 @@
+# Encrypted media store (SeaweedFS S3 gateway, compose profile `media`). Browsers PUT and GET ciphertext
+# here with short-lived presigned URLs from the API; the store itself enforces the signatures and the
+# CORS rule `npm run media:setup` writes. Loaded when CADDY_MEDIA=media.caddy.
+{$MEDIA_DOMAIN} {
+	# Presigned URLs are bearer capabilities until they expire: never write their signatures to logs.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>headers delete
+			request>uri query {
+				delete X-Amz-Signature
+				delete X-Amz-Credential
+			}
+			request>remote_ip ip_mask 16 32
+			request>client_ip ip_mask 16 32
+		}
+	}
+
+	# The client's IPv4 address or IPv6 /64, as on the API site.
+	map {remote_host} {rate_key} {
+		~^([0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}): "${1}::/64"
+		~^([0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4})::            "${1}:0::/64"
+		~^([0-9a-f]{1,4}:[0-9a-f]{1,4})::                          "${1}:0:0::/64"
+		default                                                     {remote_host}
+	}
+
+	rate_limit {
+		zone media {
+			key {rate_key}
+			events 600
+			window 1m
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+		# Everything here is ciphertext for the app to fetch: never let a browser render it as a page.
+		>Content-Type application/octet-stream
+		>Content-Disposition attachment
+		Content-Security-Policy "sandbox; default-src 'none'"
+	}
+
+	# Only object requests are served; the store's own status pages stay private.
+	@status path /healthz /status /metrics
+	respond @status 404
+
+	# 25 MiB (26,214,400 bytes) of plaintext plus encryption overhead, in decimal megabytes; the signed content-length is checked by the store too.
+	request_body {
+		max_size 27MB
+	}
+
+	# The original Host header is kept: it is part of every presigned URL's signature.
+	reverse_proxy media:8333
+}

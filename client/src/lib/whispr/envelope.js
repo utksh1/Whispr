@@ -3,6 +3,7 @@ import { canonical, canonicalBytes, fromB64u, pad, ProtocolError, toB64u, unpad,
 import {
   deviceCertStatement, nowSeconds, prekeyStatement, signStatement, verifyStatement,
 } from "./keys.js";
+import { cleanAttachment } from "./media.js";
 
 // HPKE RFC 9180 base mode: DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM.
 const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() });
@@ -78,10 +79,14 @@ export async function openEnvelope({ envelope, self, senderSigningKey, prekeys }
   const plaintext = await open(keyPair, hpkeInfo(header.recipientDevice, header.prekeyId),
     canonicalBytes(header), { enc, ct });
   const payload = JSON.parse(new TextDecoder().decode(unpad(plaintext)));
-  if (payload?.v !== 1 || payload.kind !== "text" || typeof payload.body !== "string") {
+  if (payload?.v !== 1 || typeof payload.body !== "string" || !["text", "media"].includes(payload.kind) ||
+      (payload.kind === "text") !== (payload.attachment === undefined)) {
     throw new ProtocolError("bad_payload");
   }
-  return { header, payload };
+  if (payload.kind === "text") return { header, payload };
+  const attachment = cleanAttachment(payload.attachment);
+  if (!attachment) throw new ProtocolError("bad_attachment");
+  return { header, payload: { ...payload, attachment } };
 }
 
 const historyInfo = (device, prekeyId) => canonicalBytes({ t: "whispr.history-info.v1", device, prekeyId });

@@ -5,6 +5,7 @@
  */
 import { ProtocolError } from "./encoding";
 import { nowSeconds } from "./keys";
+import { cleanAttachment } from "./media";
 import { markRead, MAX_TEXT_BYTES, UUID } from "./messenger";
 
 export const SNAPSHOT_FORMAT = "whispr.history-export.v1";
@@ -31,8 +32,10 @@ const isText = (value, min, max) => typeof value === "string" && value.length >=
 function cleanMessage(message, account) {
   if (!isUuid(message?.id) || !isUuid(message.peer) || message.peer === account || !isText(message.body, 0, MAX_TEXT_BYTES) ||
       !isTime(message.sentAt) || (message.receivedAt !== undefined && !isTime(message.receivedAt))) return null;
+  const attachment = message.attachment === undefined ? undefined : cleanAttachment(message.attachment);
+  if (attachment === null) return null;
   const base = { id: message.id, body: message.body, peer: message.peer, sentAt: message.sentAt,
-    ...(message.receivedAt === undefined ? {} : { receivedAt: message.receivedAt }) };
+    ...(message.receivedAt === undefined ? {} : { receivedAt: message.receivedAt }), ...(attachment ? { attachment } : {}) };
   if (message.direction === "in") {
     if (message.sender !== message.peer || !isUuid(message.sourceDevice)) return null;
     return { ...base, direction: "in", sender: message.peer, sourceDevice: message.sourceDevice, status: "received" };

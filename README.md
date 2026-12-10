@@ -43,7 +43,8 @@ The full design, threat model and protocol are in [Docs/SYSTEM_DESIGN.md](./Docs
 | Background alerts (Web Push, content-free) | **Done**, optional per deployment (`WEB_PUSH_*` keys), with unit and PostgreSQL tests |
 | Per-message forward secrecy (ratchet) | **Not yet**: prekey rotation gives only coarse forward secrecy ([#5](https://github.com/utksh1/Whispr/issues/5)) |
 | History copy to newly paired devices (end-to-end encrypted, compressed) | **Done**, with unit, PostgreSQL and browser tests |
-| Encrypted media with compression, voice and video calls | Planned, in that order |
+| Encrypted media (photos, video, files up to 25 MB; images compressed and stripped of metadata) | **Done**, optional per deployment (`MEDIA_S3_*`), with unit, PostgreSQL + S3 and browser tests |
+| Voice and video calls | Planned next |
 | Groups, native apps | Not started |
 | Legacy Supabase data | Supported exports can be imported as read-only local archives ([client guide](./client/README.md)). Hosted decommissioning is a separate step ([runbook](./Docs/LEGACY_SUPABASE_DECOMMISSION.md)). |
 

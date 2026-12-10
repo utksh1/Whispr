@@ -1,0 +1,136 @@
+import { createHash, createHmac } from 'node:crypto';
+
+/**
+ * S3-compatible object storage (AWS S3, Cloudflare R2, Backblaze B2, MinIO) through presigned URLs
+ * (AWS Signature Version 4, query-string form). Browsers upload and download encrypted media directly,
+ * so media bytes never pass through the API. Only path-style URLs are used: `<endpoint>/<bucket>/<key>`.
+ */
+const SERVICE = 's3';
+const ALGORITHM = 'AWS4-HMAC-SHA256';
+const MAX_EXPIRES_SECONDS = 7 * 86400;
+const REQUEST_TIMEOUT_MS = 10_000;
+/** Every upload is signed for this type, so a stored object can never be served as HTML or script. */
+export const MEDIA_CONTENT_TYPE = 'application/octet-stream';
+
+const sha256Hex = value => createHash('sha256').update(value).digest('hex');
+const hmac = (key, value) => createHmac('sha256', key).update(value).digest();
+/** RFC 3986 encoding, as SigV4 requires (encodeURIComponent leaves !'()* alone). */
+const encode = value => encodeURIComponent(value).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+const escapeXml = value => value.replace(/[<>&'"]/g, c => `&#${c.charCodeAt(0)};`);
+const amzDate = date => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+
+function endpointUrl(value, name, { requireHttps }) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(name + ' must be an http(s) URL');
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash ||
+      url.pathname !== '/') {
+    throw new Error(name + ' must be a bare http(s) origin');
+  }
+  if (requireHttps && url.protocol !== 'https:') throw new Error(name + ' must use https in production');
+  return url.origin;
+}
+
+/** Reads the media storage settings. Returns null when media is not configured (it is optional). */
+export function storageConfig(env) {
+  // The endpoint turns media on; the bucket and region have defaults, so an example .env stays valid with media off.
+  if (!env.MEDIA_S3_ENDPOINT?.trim()) return null;
+  if (!env.MEDIA_S3_ACCESS_KEY_ID?.trim() || !env.MEDIA_S3_SECRET_ACCESS_KEY?.trim()) {
+    throw new Error('MEDIA_S3_ACCESS_KEY_ID and MEDIA_S3_SECRET_ACCESS_KEY must be set with MEDIA_S3_ENDPOINT');
+  }
+  const production = env.NODE_ENV === 'production';
+  const bucket = env.MEDIA_S3_BUCKET?.trim() || 'whispr-media';
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error('MEDIA_S3_BUCKET must be a valid bucket name');
+  const region = env.MEDIA_S3_REGION?.trim() || 'us-east-1';
+  if (!/^[a-z0-9-]{1,32}$/.test(region)) throw new Error('MEDIA_S3_REGION must be a region name');
+  const endpoint = endpointUrl(env.MEDIA_S3_ENDPOINT.trim(), 'MEDIA_S3_ENDPOINT', { requireHttps: false });
+  const publicEndpoint = endpointUrl(env.MEDIA_S3_PUBLIC_ENDPOINT?.trim() || endpoint, 'MEDIA_S3_PUBLIC_ENDPOINT',
+    { requireHttps: production });
+  return { endpoint, publicEndpoint, bucket, region, accessKeyId: env.MEDIA_S3_ACCESS_KEY_ID.trim(),
+    secretAccessKey: env.MEDIA_S3_SECRET_ACCESS_KEY.trim() };
+}
+
+/**
+ * Returns a presigned URL for `method` on `url` (whose path must already be the canonical, encoded path;
+ * any query parameters, such as `?cors`, are signed with it).
+ * `headers` are signed as well: the request must carry exactly those values (e.g. content-length).
+ */
+export function presignUrl({ method, url, region, accessKeyId, secretAccessKey, expires, now = new Date(), headers = {} }) {
+  if (!Number.isInteger(expires) || expires < 1 || expires > MAX_EXPIRES_SECONDS) throw new Error('invalid_expiry');
+  const target = new URL(url);
+  const stamp = amzDate(now);
+  const day = stamp.slice(0, 8);
+  const scope = `${day}/${region}/${SERVICE}/aws4_request`;
+  const signed = Object.fromEntries([['host', target.host],
+    ...Object.entries(headers).map(([name, value]) => [name.toLowerCase(), String(value).trim()])]);
+  const names = Object.keys(signed).sort();
+  const query = {
+    ...Object.fromEntries(target.searchParams),
+    'X-Amz-Algorithm': ALGORITHM, 'X-Amz-Credential': `${accessKeyId}/${scope}`, 'X-Amz-Date': stamp,
+    'X-Amz-Expires': String(expires), 'X-Amz-SignedHeaders': names.join(';'),
+  };
+  const canonicalQuery = Object.keys(query).sort().map(key => `${encode(key)}=${encode(query[key])}`).join('&');
+  const canonicalRequest = [method, target.pathname, canonicalQuery,
+    names.map(name => `${name}:${signed[name]}\n`).join(''), names.join(';'), 'UNSIGNED-PAYLOAD'].join('\n');
+  const stringToSign = [ALGORITHM, stamp, scope, sha256Hex(canonicalRequest)].join('\n');
+  const key = [day, region, SERVICE, 'aws4_request'].reduce(hmac, 'AWS4' + secretAccessKey);
+  const signature = createHmac('sha256', key).update(stringToSign).digest('hex');
+  return `${target.origin}${target.pathname}?${canonicalQuery}&X-Amz-Signature=${encode(signature)}`;
+}
+
+/** Object storage bound to one bucket. Object keys are generated by the API, never taken from clients. */
+export function objectStorage(config, { fetchImpl = fetch } = {}) {
+  const objectUrl = (origin, key) => `${origin}/${encode(config.bucket)}/${key.split('/').map(encode).join('/')}`;
+  const sign = (origin, method, key, expires, headers) => presignUrl({ method, url: objectUrl(origin, key),
+    region: config.region, accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey, expires, headers });
+  const call = async (method, key) => {
+    const response = await fetchImpl(sign(config.endpoint, method, key, 60),
+      { method, redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    await response.body?.cancel();
+    return response;
+  };
+
+  return {
+    /**
+     * Creates the bucket if needed and lets only the web app's origin call it from a browser.
+     * Run once per deployment (npm run media:setup) and whenever the web origin changes.
+     */
+    async setup(webOrigin) {
+      const bucketUrl = `${config.endpoint}/${encode(config.bucket)}`;
+      const signed = (url, headers) => presignUrl({ method: 'PUT', url, region: config.region, expires: 60, headers,
+        accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey });
+      const created = await fetchImpl(signed(bucketUrl), { method: 'PUT', redirect: 'error',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      // 409 BucketAlreadyOwnedByYou: an earlier setup created it.
+      if (!created.ok && created.status !== 409) throw new Error(`bucket_create_failed_${created.status}`);
+      const cors = '<CORSConfiguration><CORSRule>' +
+        `<AllowedOrigin>${escapeXml(webOrigin)}</AllowedOrigin><AllowedMethod>GET</AllowedMethod>` +
+        '<AllowedMethod>PUT</AllowedMethod><AllowedHeader>*</AllowedHeader><MaxAgeSeconds>3600</MaxAgeSeconds>' +
+        '</CORSRule></CORSConfiguration>';
+      const md5 = createHash('md5').update(cors).digest('base64');
+      const response = await fetchImpl(signed(bucketUrl + '?cors', { 'content-md5': md5 }),
+        { method: 'PUT', body: cors, headers: { 'content-md5': md5 }, redirect: 'error',
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      if (!response.ok) throw new Error(`bucket_cors_failed_${response.status}`);
+    },
+    /** A URL the browser PUTs exactly `size` bytes to, with `Content-Type: application/octet-stream`. */
+    uploadUrl: (key, size, expires) => sign(config.publicEndpoint, 'PUT', key, expires,
+      { 'content-length': size, 'content-type': MEDIA_CONTENT_TYPE }),
+    downloadUrl: (key, expires) => sign(config.publicEndpoint, 'GET', key, expires),
+    /** The stored object's size, or null when it does not exist. */
+    async size(key) {
+      const response = await call('HEAD', key);
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error('storage_unavailable');
+      return Number(response.headers.get('content-length'));
+    },
+    /** Deletes an object. Deleting a missing object succeeds, as S3 defines it. */
+    async remove(key) {
+      const response = await call('DELETE', key);
+      if (!response.ok && response.status !== 404) throw new Error('storage_unavailable');
+    },
+  };
+}

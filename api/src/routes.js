@@ -3,8 +3,15 @@ const route = (name, method, path, auth, handler, limit) =>
   ({ name, method, path: new RegExp('^' + path + '$'), auth, handler, limit });
 
 /** The /v1 route table (Docs/SYSTEM_DESIGN.md §7). */
-export function v1Routes({ profiles, devices, mailbox, push, history }) {
+export function v1Routes({ profiles, devices, mailbox, push, history, media }) {
   return [
+    route('media.settings', 'GET', '/v1/media', 'session', async () => ({ body: media.settings() })),
+    route('media.create', 'POST', '/v1/media', 'active',
+      ({ session, body }) => media.create(session, body), { key: 'media', perMinute: 60 }),
+    route('media.complete', 'POST', `/v1/media/(?<id>${UUID})/complete`, 'active',
+      async ({ session, params }) => ({ body: await media.complete(session, params.id) }), { key: 'media', perMinute: 60 }),
+    route('media.download', 'GET', `/v1/media/(?<id>${UUID})`, 'active',
+      async ({ params }) => ({ body: await media.download(params.id) }), { key: 'media.download', perMinute: 300 }),
     route('history.upload', 'POST', `/v1/devices/(?<id>${UUID})/history`, 'active',
       ({ session, params, body }) => history.upload(session, params.id, body), { key: 'history', perMinute: 300 }),
     route('history.list', 'GET', '/v1/devices/self/history', 'active',

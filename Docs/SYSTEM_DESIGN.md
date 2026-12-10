@@ -11,7 +11,7 @@ Whispr is a browser messenger in which:
 3. **Identity is verifiable.** Signing in with Google proves control of a Google account, not ownership of a messaging key. Each account has an identity key whose fingerprint users can compare (safety numbers), and key changes are blocking events.
 4. **The backend is ordinary infrastructure.** It is a Node.js container and a PostgreSQL database. There is no Supabase, Firebase, managed realtime service or mandatory cache, and any host that runs a container with long-lived HTTP connections works.
 
-Not built yet: group chats, attachments, voice and video calls, native apps, and multi-region deployment (see §13). Server-side message search stays out of scope, because the server never holds plaintext.
+Not built yet: group chats, voice and video calls, native apps, and multi-region deployment (see §13). Server-side message search stays out of scope, because the server never holds plaintext.
 
 ## 2. Components
 
@@ -162,6 +162,7 @@ erDiagram
   deliveries ||--o| pending_envelopes : "ciphertext while pending"
   devices ||--o| push_subscriptions : "wake-up endpoint"
   devices ||--o{ history_parts : "history copy in transit"
+  accounts ||--o{ media_objects : "uploaded media"
 ```
 
 | Table | Purpose | Retention |
@@ -175,6 +176,7 @@ erDiagram
 | `deliveries` | `(message_id, recipient_device)` idempotency key, sender device, `pending/delivered/expired` | Pending until ACK or 14 days; terminal rows 7 days |
 | `pending_envelopes` | Signed ciphertext for one recipient device | Deleted at ACK, expiry or revocation |
 | `history_parts` | Signed, HPKE-sealed parts of a history copy from one own device to another | Until the target merges it, revocation, or 7 days |
+| `media_objects` | ID, uploader, ciphertext size and expiry of each encrypted file in object storage (no names, types or keys) | 14 days; abandoned uploads 1 hour |
 | `push_subscriptions` | One browser push endpoint URL per device (no keys, no content) | Until alerts are turned off, sign-out, revocation or the push service reports it gone |
 
 There is **no** server table of conversations or messages. One-to-one membership is the pair named in a send request. Group chat (planned) will add an explicit membership table.
@@ -204,6 +206,9 @@ All bodies are JSON (request bodies are capped at 256 KiB) and every response se
 | `POST /v1/deliveries/query` | Active device | Delivery state of the sender's own messages |
 | `POST /v1/devices/:id/history` | Active device | Upload one sealed part of a history copy for another own active device (§8.2) |
 | `GET /v1/devices/self/history` · `GET` / `DELETE /v1/devices/self/history/:transfer` | Active device | List, fetch and delete history copies addressed to this device |
+| `GET /v1/media` | Signed in | Whether media is on, and the size limit |
+| `POST /v1/media` · `POST /v1/media/:id/complete` | Active device | Reserve an object and get a presigned upload URL for exactly that many bytes; confirm the upload (§8.3) |
+| `GET /v1/media/:id` | Active device | A 5-minute presigned download URL for a completed object |
 | `GET /v1/push` | Signed in | Whether background alerts are on, and the server's VAPID public key |
 | `PUT` / `DELETE /v1/devices/self/push` | Active / bound device | Register or remove this device's push endpoint (§8.1) |
 | `GET /livez`, `GET /readyz` | Orchestrator | Liveness; readiness (database, grants, migration checksums) |
@@ -274,6 +279,21 @@ The mailbox carries only messages sent after a device joins. To give a newly pai
   6. Deletes the transfer from the server. A transfer that fails verification is discarded. Network or storage errors leave it for the next sync. A history failure never blocks the mailbox sweep or the outbox.
 * **Trust:** history is accepted only from devices certified by the account identity key, so it carries that device's word for past messages, including incoming ones it could have invented. This is the same trust an account already places in its own devices, which can read and send everything.
 
+### 8.3 Encrypted media
+
+Photos, videos and files up to 25 MiB travel as ciphertext through S3-compatible object storage: a self-hosted SeaweedFS in the reference deployment, or a hosted store such as Cloudflare R2, Backblaze B2 or AWS S3. Media is optional and is on only when the `MEDIA_S3_*` settings are present.
+
+* **Sending:**
+  1. Still images the browser can decode (JPEG, PNG, WebP, AVIF, BMP) are scaled to at most 2048 px on the long edge and re-encoded, as WebP where the browser can. Re-encoding also strips EXIF and location data. A 32 px preview travels inside the message. Other files, and GIFs (to keep animation), are sent unchanged. Videos and photos that cannot be re-encoded (HEIC, TIFF, or a decode failure) may still carry where and when they were taken, so the sender is asked before they leave the browser.
+  2. The API reserves an object for the exact ciphertext size and returns a 15-minute presigned `PUT` URL that signs that `content-length` and `Content-Type: application/octet-stream`, so nothing stored can be served back as a page. Each account may reserve 500 objects or 1 GiB per 24 hours; reservations from one account are serialized, so concurrent requests cannot overshoot.
+  3. The browser encrypts the file with a fresh AES-256-GCM key (the object ID is bound as associated data), uploads straight to the store, and asks the API to confirm the stored size.
+  4. The message's end-to-end encrypted payload (`kind: "media"`) carries the object ID, the key, the type, a cleaned file name, the size and the preview. The server never sees the key, name or type.
+* **Receiving:** images up to 5 MiB load when shown; larger images and other files load when asked, at most three at a time. The API gives any active device a 5-minute presigned `GET` URL for a completed object; the ID inside the encrypted message is the capability. The browser checks the size before reading the body, decrypts, and keeps the plaintext in its encrypted vault, so later views and the sender's own copy need no download. The vault keeps up to 1 GiB of media and drops the oldest files beyond that; a full disk never blocks messaging.
+* **Display:** only known image, video and audio types are shown inline. Everything else, including SVG and HTML, is only ever saved as a download of opaque bytes. File names lose paths, control characters and bidirectional overrides, and inline types are saved with the extension of their real type.
+* **Retention:** the sweeper deletes objects 14 days after the upload completes (the mailbox TTL) and abandoned reservations after an hour. An object the store refuses to delete is retried later without holding back the rest. A device that never opened a file within 14 days cannot fetch it afterwards. History copies (§8.2) carry media messages, not the files.
+* **Storage access:** the API signs URLs (AWS Signature Version 4) and reaches the store only to check sizes and delete. Media bytes never pass through the API. `npm run media:setup` creates the bucket and allows browser requests (CORS) only from the web origin. Presigned URL signatures are removed from Caddy's access and error logs.
+* **Self-hosted store:** SeaweedFS refuses to start without real keys, keeps its master, volume and filer on loopback, and sits on an internal network shared only with the API and Caddy. Only the signature-checking S3 gateway is reachable. Caddy serves every object as an `application/octet-stream` attachment under a sandbox CSP and hides the store's status pages.
+
 ## 9. Client architecture
 
 `client/src/lib/whispr/`:
@@ -336,5 +356,4 @@ The web app and the API live on **split hosts**, for example `app.example.com` a
 * Backup and restore of conversation history. Identity recovery files cover the account identity key.
 * Group conversations (membership table plus a reviewed group protocol such as MLS).
 * A reviewed Double Ratchet once a maintained browser implementation exists (#5).
-* Encrypted attachments with client-side image compression on S3-compatible storage.
 * One-to-one voice and video calls (WebRTC, signalled over the existing channel, with a self-hosted TURN relay).

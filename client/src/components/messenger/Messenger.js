@@ -12,6 +12,7 @@ import {
 } from "@/lib/whispr/messenger";
 import { notificationState, notifyNewMessages } from "@/lib/whispr/preferences";
 import { receiveHistory } from "@/lib/whispr/history";
+import { loadAttachment, prepareMedia, uploadAttachment } from "@/lib/whispr/media";
 import { enablePush } from "@/lib/whispr/push";
 import { withAccountLock } from "@/lib/whispr/vault";
 import { Avatar } from "./Avatar";
@@ -55,6 +56,15 @@ async function takeHistory(vault, account, local, keys) {
   }
 }
 
+const KEEPS_METADATA = "This file is sent as it is. Photos and videos in this format can include where and when they " +
+  "were taken. Send it anyway?";
+const UPLOAD_ERRORS = {
+  media_too_large: "Files can be up to 25 MB.",
+  media_empty: "That file is empty.",
+  media_quota_exceeded: "You have sent a lot of files today. Try again tomorrow.",
+  media_disabled: "This server does not accept files.",
+};
+
 function historyStatus({ messages, discarded }) {
   if (discarded) return "A history copy from another device failed verification and was discarded.";
   if (!messages) return "History from your other device is up to date.";
@@ -94,10 +104,22 @@ export function Messenger({ data, refresh, state }) {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [sendingLabel, setSendingLabel] = useState("Sending…");
+  const [files, setFiles] = useState({});
+  const [mediaEnabled, setMediaEnabled] = useState(false);
   const [connection, setConnection] = useState("connecting");
 
   const draft = drafts[peer] || "";
   const setDraft = value => setDrafts(previous => ({ ...previous, [peer]: value }));
+  const file = files[peer] || null;
+  const setFile = value => setFiles(previous => ({ ...previous, [peer]: value }));
+  const loadMedia = useCallback(attachment => loadAttachment(vault, attachment), [vault]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest("/v1/media").then(settings => { if (active) setMediaEnabled(settings.enabled === true); }, () => {});
+    return () => { active = false; };
+  }, []);
 
   /** Reads the vault and publishes a snapshot; a slower, older read never overwrites a newer one. */
   const reload = useCallback(async () => {
@@ -240,18 +262,41 @@ export function Messenger({ data, refresh, state }) {
     event.preventDefault();
     if (!peer || !current?.contact || current.contact.changed || isSending) return;
     const text = draft;
+    const sending = file;
     setIsSending(true);
     setError("");
+    let attachment;
+    if (sending) {
+      // Upload first: the message carries the file's ID and key, so it can only be queued afterwards.
+      setSendingLabel("Encrypting…");
+      try {
+        const prepared = await prepareMedia(sending);
+        // A deliberate, blocking privacy check before anything leaves the browser.
+        if (prepared.keepsMetadata && !window.confirm(KEEPS_METADATA)) {
+          setIsSending(false);
+          setSendingLabel("Sending…");
+          return;
+        }
+        attachment = await uploadAttachment(vault, prepared);
+      } catch (uploadError) {
+        setError(UPLOAD_ERRORS[uploadError.message] ?? "The file could not be uploaded. Check your connection and try again.");
+        setIsSending(false);
+        setSendingLabel("Sending…");
+        return;
+      }
+      setSendingLabel("Sending…");
+    }
     try {
-      await withAccountLock(account, () => queueMessage(vault, local, peer, text, current.contact.pin));
+      await withAccountLock(account, () => queueMessage(vault, local, peer, text, current.contact.pin, attachment));
     } catch (sendError) {
       setError(sendError.message === "identity_changed" ? "This contact’s identity changed. Check its safety number before sending."
         : "The message could not be queued. Check the message length and try again.");
       setIsSending(false);
       return;
     }
-    // Keep anything typed while the queue write waited for the lock.
+    // Keep anything typed or attached while the upload and queue write ran.
     setDrafts(previous => (previous[peer] === text ? { ...previous, [peer]: "" } : previous));
+    setFiles(previous => (previous[peer] === sending ? { ...previous, [peer]: null } : previous));
     setIsSending(false);
     await reload().catch(() => setStatus("Could not read local history."));
     sync();
@@ -311,9 +356,10 @@ export function Messenger({ data, refresh, state }) {
           </header>
           {current?.contact && <IdentityPanel key={peer + current.contact.directory.identityKey} self={data.profile}
             contact={current.contact} onAction={handleIdentity} />}
-          <Thread threadKey={peer} messages={conversation} onRetry={handleRetry} emptyTitle={`Say hello to ${peerName}`}
+          <Thread threadKey={peer} messages={conversation} onRetry={handleRetry} onLoadMedia={loadMedia} emptyTitle={`Say hello to ${peerName}`}
             emptyText="Messages are encrypted in this browser before they are sent. Compare safety numbers to confirm you are talking to the right person." />
-          <Composer value={draft} onChange={setDraft} onSubmit={handleSend} isBusy={isSending}
+          <Composer value={draft} onChange={setDraft} onSubmit={handleSend} isBusy={isSending} busyLabel={sendingLabel}
+            file={file} onFile={mediaEnabled ? setFile : undefined}
             disabledReason={disabledReason} error={error} />
         </> : activeArchive ? <>
           <header className="thread-header">

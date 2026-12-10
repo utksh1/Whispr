@@ -10,6 +10,7 @@ import { databaseConfig } from '../../src/config.js';
 import { authConfig } from '../../src/google-oidc.js';
 import { logger } from '../../src/log.js';
 import { migrations } from '../../src/schema.js';
+import { objectStorage, storageConfig } from '../../src/storage.js';
 
 const execFile = promisify(execFileCb);
 export const WEB_ORIGIN = 'http://localhost:3000';
@@ -29,7 +30,15 @@ export async function migrate() {
   await execFile(process.execPath, ['src/migrate.js'], { cwd: API_DIR, env: process.env });
 }
 
-export async function startHarness(t, { sweep = false, push = null } = {}) {
+/** The S3 store scripts/with-test-db.sh started, with its bucket ready for WEB_ORIGIN. */
+export async function testMedia() {
+  const config = storageConfig(process.env);
+  if (!config) throw new Error('MEDIA_S3_* missing: run through scripts/with-test-db.sh');
+  await objectStorage(config).setup(WEB_ORIGIN);
+  return config;
+}
+
+export async function startHarness(t, { sweep = false, push = null, media = null } = {}) {
   await migrate();
   const runtime = databaseConfig(process.env, 'runtime');
   const pool = new pg.Pool({ ...runtime, max: 20 });
@@ -38,7 +47,7 @@ export async function startHarness(t, { sweep = false, push = null } = {}) {
   const settings = authConfig({ GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test',
     WHISPR_API_ORIGIN: 'http://localhost:8080', WHISPR_WEB_ORIGIN: WEB_ORIGIN });
   const app = createApp({ pool, settings, provider: stubProvider, expectedMigrations: await migrations(),
-    listenConfig: runtime, log: logger({ write: () => {} }), sweep, push });
+    listenConfig: runtime, log: logger({ write: () => {} }), sweep, push, media });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const base = 'http://127.0.0.1:' + app.server.address().port;

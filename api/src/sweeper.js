@@ -1,5 +1,6 @@
 import { revokeDevices } from './devices.js';
 import { transaction } from './db.js';
+import { sweepMedia } from './media.js';
 
 export const SWEEP_INTERVAL_MS = 30_000;
 const BATCH = 1000;
@@ -51,7 +52,7 @@ export async function sweepOnce(pool) {
   return { expired: expired.n, terminal, sessions, history: history + abandoned, stalePendingDevices: stale };
 }
 
-export function startSweeper(pool, log, intervalMs = SWEEP_INTERVAL_MS) {
+export function startSweeper(pool, log, { storage = null, intervalMs = SWEEP_INTERVAL_MS } = {}) {
   let running = false;
   const timer = setInterval(async () => {
     if (running) return;
@@ -59,6 +60,10 @@ export function startSweeper(pool, log, intervalMs = SWEEP_INTERVAL_MS) {
     try {
       const result = await sweepOnce(pool);
       if (Object.values(result).some(Boolean)) log.info('sweep', result);
+      // Separate from the database sweep: a storage outage must not hide its counts or stop it.
+      const media = await sweepMedia(pool, storage).catch(() => ({ deleted: 0, failed: -1 }));
+      if (media.deleted) log.info('media_sweep', { deleted: media.deleted });
+      if (media.failed) log.warn('media_sweep_failed', { objects: media.failed });
     } catch (error) {
       log.warn('sweep_failed', { code: /^[A-Z0-9]{5}$/.test(error?.code ?? '') ? error.code : 'internal' });
     } finally {

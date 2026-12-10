@@ -83,6 +83,26 @@ To serve the client from this host, set `CADDY_SITES=*.caddy` in `.env` and add 
 
 That policy still permits inline scripts, which Next.js needs, until the client sets a nonce-based policy itself. On Vercel, the client has to send its own policy.
 
+### Encrypted media (optional)
+
+Photos and files are encrypted in the browser and stored as ciphertext in S3-compatible storage for 14 days (`Docs/SYSTEM_DESIGN.md` §8.3). Media bytes go straight between browsers and the store; the API only signs URLs.
+
+* **Self-hosted (SeaweedFS on this host):** point a DNS name such as `media.example.com` at the host and set in `.env`:
+  * `CADDY_MEDIA=media.caddy` and `MEDIA_DOMAIN=media.example.com`
+  * `MEDIA_S3_ENDPOINT=http://media:8333` and `MEDIA_S3_PUBLIC_ENDPOINT=https://media.example.com`
+  * `MEDIA_S3_ACCESS_KEY_ID` (`openssl rand -hex 20`) and `MEDIA_S3_SECRET_ACCESS_KEY` (`openssl rand -hex 32`)
+
+  Then add `--profile media` to every command. Back up the `media-data` volume only if you need files to survive a host loss within their 14 days; message history itself never depends on it.
+* **Hosted store (Cloudflare R2, Backblaze B2, AWS S3):** create an access key limited to one bucket, set `MEDIA_S3_ENDPOINT` to the store's endpoint origin (for R2 also `MEDIA_S3_REGION=auto`), and leave `CADDY_MEDIA=none.caddy`. Add a lifecycle rule that deletes objects after 15 days as a backstop for the sweeper.
+
+Either way, create the bucket and its CORS rule (which allows only `https://$WEB_DOMAIN`) once, and again whenever `WEB_DOMAIN` changes:
+
+```sh
+docker compose -f deploy/compose.yaml --env-file deploy/.env --profile media run --rm api node src/media-setup.js
+```
+
+The self-hosted web client's CSP allows the media origin automatically. On Vercel, add it to the client's own `connect-src`, together with `media-src blob:`.
+
 ### Client on Vercel
 
 * Set **Root Directory** to `client`.

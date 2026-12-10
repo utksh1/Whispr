@@ -6,10 +6,12 @@ import test from 'node:test';
 import { io } from 'socket.io-client';
 import { openHistoryPart, sealHistoryPart } from '../../client/src/lib/whispr/envelope.js';
 import { exportPrivateJwk } from '../../client/src/lib/whispr/keys.js';
+import { MAX_MEDIA_BYTES, sweepMedia } from '../src/media.js';
 import { dispatchPushOnce } from '../src/push.js';
+import { objectStorage } from '../src/storage.js';
 import { sweepOnce } from '../src/sweeper.js';
 import { TestDevice } from './support/device.js';
-import { startHarness, WEB_ORIGIN } from './support/harness.js';
+import { startHarness, testMedia, WEB_ORIGIN } from './support/harness.js';
 import { testPushConfig } from './support/push-keys.js';
 
 const tag = () => randomUUID().slice(0, 8);
@@ -385,6 +387,87 @@ test('history transfer: own devices only, idempotent parts, flagged when complet
   const left = await h.admin.query('SELECT count(*)::int AS n FROM whispr_app.history_parts WHERE target_device_id = $1',
     [alice2.deviceId]);
   assert.equal(left.rows[0].n, 0);
+});
+
+test('media: direct upload of exact size, completion by the uploader only, download by ID, quota and cleanup', async t => {
+  const config = await testMedia();
+  const h = await startHarness(t, { media: config });
+  const storage = objectStorage(config);
+  const [alice, bob] = await pair(h);
+  const bytes = new Uint8Array(4096).map((_, i) => i % 251);
+  const putBlob = (url, body, type = 'application/octet-stream') =>
+    fetch(url, { method: 'PUT', body, headers: { Origin: WEB_ORIGIN, 'Content-Type': type } });
+
+  assert.deepEqual((await alice.api.get('/v1/media')).body, { enabled: true, maxBytes: 25 * 1024 * 1024 });
+  for (const body of [{ size: 0 }, { size: MAX_MEDIA_BYTES + 1 }, { size: 1.5 }, { size: 10, name: 'x' }, {}]) {
+    assert.equal((await alice.api.post('/v1/media', body)).status, 400, JSON.stringify(body));
+  }
+
+  const created = await alice.api.post('/v1/media', { size: bytes.length });
+  assert.equal(created.status, 201);
+  const { id, upload } = created.body;
+  assert.deepEqual({ method: upload.method, headers: upload.headers },
+    { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' } });
+  assert.equal((await alice.api.post(`/v1/media/${id}/complete`, {})).body.error, 'media_not_uploaded');
+  assert.equal((await bob.api.get(`/v1/media/${id}`)).status, 404, 'nothing to download before completion');
+  // The signed URL fixes the size: a longer or shorter body is refused by storage itself.
+  assert.notEqual((await putBlob(upload.url, bytes.subarray(1))).status, 200);
+  // The content type is signed too: nothing can be stored to be served back as a web page.
+  assert.notEqual((await putBlob(upload.url, bytes, 'text/html')).status, 200);
+  const put = await putBlob(upload.url, bytes);
+  assert.equal(put.status, 200);
+  assert.equal(put.headers.get('access-control-allow-origin'), WEB_ORIGIN);
+  assert.equal((await bob.api.post(`/v1/media/${id}/complete`, {})).status, 404, 'only the uploading device completes');
+  assert.deepEqual((await alice.api.post(`/v1/media/${id}/complete`, {})).body, { id });
+  assert.deepEqual((await alice.api.post(`/v1/media/${id}/complete`, {})).body, { id }, 'completion is idempotent');
+
+  // Any active device holding the ID (it travels inside the encrypted message) gets a short-lived URL.
+  const { url } = (await bob.api.get(`/v1/media/${id}`)).body;
+  const fetched = await fetch(url, { headers: { Origin: WEB_ORIGIN } });
+  assert.deepEqual(new Uint8Array(await fetched.arrayBuffer()), bytes);
+  assert.equal((await bob.api.get(`/v1/media/${randomUUID()}`)).status, 404);
+
+  // An object uploaded with a different size than reserved is never completed.
+  const short = (await alice.api.post('/v1/media', { size: 10 })).body;
+  await h.admin.query('UPDATE whispr_app.media_objects SET size = 11 WHERE id = $1', [short.id]);
+  assert.equal((await putBlob(short.upload.url, new Uint8Array(10))).status, 200);
+  assert.equal((await alice.api.post(`/v1/media/${short.id}/complete`, {})).body.error, 'media_size_mismatch');
+
+  // Daily quota per account.
+  await h.admin.query(`INSERT INTO whispr_app.media_objects (id, account_id, uploader_device_id, size, expires_at)
+    SELECT gen_random_uuid(), $1, $2, 26214428, now() + interval '1 day' FROM generate_series(1, 41)`,
+  [bob.accountId, bob.deviceId]);
+  assert.equal((await bob.api.post('/v1/media', { size: 26214428 })).body.error, 'media_quota_exceeded');
+  assert.equal((await alice.api.post('/v1/media', { size: 10 })).status, 201, 'quotas are per account');
+
+  // The sweeper deletes expired objects from storage and abandoned reservations.
+  await h.admin.query(`UPDATE whispr_app.media_objects SET expires_at = now() - interval '1 second' WHERE id = $1`, [id]);
+  await h.admin.query(`UPDATE whispr_app.media_objects SET created_at = now() - interval '2 hours' WHERE id = $1`, [short.id]);
+  assert.equal(await storage.size(`media/${id}`), bytes.length);
+  let swept = 0;
+  for (let n; (n = (await sweepMedia(h.pool, storage)).deleted) > 0;) swept += n;
+  assert.ok(swept >= 2);
+  // One object the store refuses to delete keeps its row and does not hold back the others.
+  const stuck = (await alice.api.post('/v1/media', { size: 10 })).body.id;
+  const other = (await alice.api.post('/v1/media', { size: 10 })).body.id;
+  await h.admin.query(`UPDATE whispr_app.media_objects SET created_at = now() - interval '2 hours' WHERE id = ANY($1::uuid[])`,
+    [[stuck, other]]);
+  const flaky = { remove: async key => { if (key.endsWith(stuck)) throw new Error('storage_unavailable'); } };
+  assert.deepEqual(await sweepMedia(h.pool, flaky), { deleted: 1, failed: 1 });
+  const { rows: kept } = await h.admin.query('SELECT id FROM whispr_app.media_objects WHERE id = ANY($1::uuid[])', [[stuck, other]]);
+  assert.deepEqual(kept.map(row => row.id), [stuck]);
+  assert.equal(await storage.size(`media/${id}`), null);
+  assert.equal(await storage.size(`media/${short.id}`), null);
+  const { rows: left } = await h.admin.query('SELECT id FROM whispr_app.media_objects WHERE id = ANY($1::uuid[])', [[id, short.id]]);
+  assert.deepEqual(left, []);
+  assert.equal((await bob.api.get(`/v1/media/${id}`)).status, 404);
+});
+
+test('media is refused cleanly when no object storage is configured', async t => {
+  const h = await startHarness(t);
+  const [alice] = await pair(h);
+  assert.deepEqual((await alice.api.get('/v1/media')).body, { enabled: false, maxBytes: 25 * 1024 * 1024 });
+  assert.equal((await alice.api.post('/v1/media', { size: 10 })).body.error, 'media_disabled');
 });
 
 test('web push is refused cleanly when the server has no VAPID keys', async t => {

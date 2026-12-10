@@ -2,6 +2,7 @@ import { apiRequest } from "./api";
 import { fromB64u, utf8 } from "./encoding";
 import { openEnvelope, sealEnvelope, verifyDirectoryDevice } from "./envelope";
 import { deviceCertStatement, importVerifyKey, nowSeconds, verifyStatement } from "./keys";
+import { forgetMedia } from "./media";
 
 export const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export const MAX_TEXT_BYTES = 8192;
@@ -56,12 +57,14 @@ async function verifiedDevices(vault, directory, identityKey, omit) {
   return devices;
 }
 
-export async function queueMessage(vault, local, peer, body, expected) {
-  if (!body.trim() || utf8(body).length > MAX_TEXT_BYTES) throw new Error("body_too_long");
+/** Queues a message; `attachment` is an uploaded media descriptor (media.js), and then the text may be empty. */
+export async function queueMessage(vault, local, peer, body, expected, attachment) {
+  if ((!body.trim() && !attachment) || utf8(body).length > MAX_TEXT_BYTES) throw new Error("body_too_long");
   const pin = await vault.get("contact", peer);
   if (!pin || pin.identityKey !== expected.identityKey || pin.identityVersion !== expected.identityVersion) throw new Error("identity_changed");
   const message = { id: crypto.randomUUID(), device: local.id, peer, direction: "out", body,
-    sentAt: nowSeconds(), status: "queued", identityKey: pin.identityKey, identityVersion: pin.identityVersion };
+    sentAt: nowSeconds(), status: "queued", identityKey: pin.identityKey, identityVersion: pin.identityVersion,
+    ...(attachment ? { attachment } : {}) };
   await vault.put("message", message.id, message);
 }
 
@@ -80,7 +83,9 @@ async function sendQueued(vault, account, local, keys, message) {
     const envelopes = await Promise.all(recipients.map(async recipient => ({
       recipientDeviceId: recipient.device,
       envelope: await sealEnvelope({ sender, recipient, peerAccount: message.peer, messageId: message.id,
-        sentAt: message.sentAt, payload: { v: 1, kind: "text", body: message.body, sentAt: message.sentAt } }),
+        sentAt: message.sentAt, payload: message.attachment
+          ? { v: 1, kind: "media", body: message.body, sentAt: message.sentAt, attachment: message.attachment }
+          : { v: 1, kind: "text", body: message.body, sentAt: message.sentAt } }),
     })));
     try {
       const body = { messageId: message.id, recipientAccountId: message.peer, envelopes };
@@ -137,7 +142,8 @@ async function acceptEnvelope(vault, account, local, keys, row, senders) {
   // `receivedAt` is this device's clock; unread state and list order use it instead of the sender's `sentAt`.
   await vault.put("message", messageId, { id: messageId, body: message.payload.body, peer, sentAt: header.sentAt,
     receivedAt: nowSeconds(), sourceDevice: header.senderDevice, sender: header.senderAccount,
-    direction: own ? "out" : "in", status: own ? "synced" : "received" });
+    direction: own ? "out" : "in", status: own ? "synced" : "received",
+    ...(message.payload.attachment ? { attachment: message.payload.attachment } : {}) });
   return true;
 }
 
@@ -212,6 +218,7 @@ export async function deleteConversation(vault, peer) {
     if (message.peer !== peer) continue;
     await vault.put("tombstone", message.id, { id: message.id, peer, deletedAt: now });
     await vault.remove("message", message.id);
+    if (message.attachment) await forgetMedia(vault, message.attachment.id);
   }
   await vault.remove("read", peer);
   for (const tombstone of await vault.list("tombstone")) {
