@@ -3,6 +3,8 @@
 import { Suspense } from "react";
 import { ProfileForm } from "@/components/account/ProfileForm";
 import { Messenger } from "@/components/messenger/Messenger";
+import { SetupSteps } from "@/components/onboarding/SetupSteps";
+import { OnboardingGate } from "@/components/onboarding/Welcome";
 import { AccountShell } from "@/components/ui/AccountShell";
 import { DeviceGate } from "@/components/ui/DeviceGate";
 import { startGoogleSignIn } from "@/lib/whispr/api";
@@ -10,7 +12,7 @@ import { useAccount } from "@/lib/whispr/use-account";
 
 function ProfileSetup({ refresh }) {
   return <>
-    <p className="workspace-kicker">GET STARTED / PROFILE</p>
+    <SetupSteps current={1} />
     <h1>Make it yours.</h1>
     <p className="workspace-lede">Choose how you appear in the Whispr directory. People find you by your handle.</p>
     <ProfileForm onSaved={refresh} />
@@ -20,9 +22,11 @@ function ProfileSetup({ refresh }) {
 function SignedIn() {
   return <AccountShell wide>{(data, refresh) => !data.profile ? <ProfileSetup refresh={refresh} /> :
     <DeviceGate key={data.account.id + (data.device?.id || "")} data={data} refresh={refresh}>
-      {state => <Suspense fallback={<p role="status">Loading messages…</p>}>
-        <Messenger data={data} refresh={refresh} state={state} />
-      </Suspense>}
+      {state => <OnboardingGate data={data} state={state}>
+        <Suspense fallback={<p role="status">Loading messages…</p>}>
+          <Messenger data={data} refresh={refresh} state={state} />
+        </Suspense>
+      </OnboardingGate>}
     </DeviceGate>
   }</AccountShell>;
 }

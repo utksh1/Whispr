@@ -17,6 +17,16 @@ export async function createRecovery(account, local) {
   return { secret, file: { format, iv: toB64u(iv), ct: toB64u(ct) } };
 }
 
+/** Saves an encrypted recovery file (from createRecovery) through the browser's download. */
+export function downloadRecovery(file) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "whispr-recovery.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
 export async function readRecovery(file, secret, data) {
   if (!file || file.size > 16 * 1024) throw new Error("invalid_recovery_file");
   const payload = JSON.parse(await file.text());

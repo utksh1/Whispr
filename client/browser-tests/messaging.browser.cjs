@@ -63,18 +63,39 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
     await page.waitForURL(webOrigin + "/app");
     return page;
   }
-  async function enroll(subject, label, width) {
+  /** A newly set-up browser shows the welcome once; finishing it opens Messages. */
+  async function finishWelcome(page, heading) {
+    await page.getByRole("heading", { name: heading, exact: true }).waitFor();
+    await page.getByRole("button", { name: "Start messaging" }).click();
+    await page.getByRole("heading", { name: "Messages", exact: true }).waitFor();
+  }
+  async function enroll(subject, label, width, onWelcome) {
     const page = await signIn(subject, width);
+    await page.getByRole("list", { name: "Setup, step 1 of 3" }).waitFor();
     await page.getByLabel("Display name").fill(subject);
     await page.getByLabel("Handle").fill(subject);
     await page.getByRole("button", { name: "Save profile" }).click();
+    await page.getByRole("list", { name: "Setup, step 2 of 3" }).waitFor();
     await page.getByLabel("Device name").fill(label);
     await page.getByRole("button", { name: "Set up device" }).click();
-    await page.getByRole("heading", { name: "Messages", exact: true }).waitFor();
+    await page.getByRole("list", { name: "Setup, step 3 of 3" }).waitFor();
+    await onWelcome?.(page);
+    await finishWelcome(page, `Welcome to Whispr, ${subject}.`);
     return page;
   }
 
-  const alice = await enroll("alice", "Alice primary", 1440);
+  const alice = await enroll("alice", "Alice primary", 1440, async page => {
+    // The welcome offers the recovery file a brand-new identity needs, and marks the step done once saved.
+    await page.getByRole("button", { name: "Create recovery file" }).click();
+    assert.match(await page.getByLabel("Recovery key").inputValue(), /^[A-Za-z0-9_-]{43}$/);
+    const saved = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download recovery file" }).click();
+    assert.equal((await saved).suggestedFilename(), "whispr-recovery.json");
+    await page.getByRole("heading", { name: "Save your recovery file (done)" }).waitFor();
+  });
+  // The welcome shows once per browser.
+  await alice.reload();
+  await alice.getByRole("heading", { name: "Messages", exact: true }).waitFor();
   const bob = await enroll("bob", "Bob primary", 390);
   await alice.getByRole("link", { name: "Find a contact" }).click();
   await alice.getByLabel("Search by handle").fill("bob");
@@ -115,7 +136,7 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await alice.getByLabel("Pairing code for Alice second").fill(await code.innerText());
   await alice.getByRole("button", { name: "Approve device" }).click();
   await pair.getByRole("button", { name: "Check approval" }).click();
-  await pair.getByRole("heading", { name: "Messages", exact: true }).waitFor();
+  await finishWelcome(pair, "You’re all set, alice.");
   // History copy is on by default: the conversation from before pairing reaches the new device.
   await alice.getByText("History sent to Alice second.", { exact: false }).waitFor();
   await pair.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: "bob" }).click();
@@ -137,7 +158,7 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await recoveryKey.fill(secret);
   await recovered.getByLabel("Device name").fill("Alice recovered");
   await recovered.getByRole("button", { name: "Set up device" }).click();
-  await recovered.getByRole("heading", { name: "Messages", exact: true }).waitFor();
+  await finishWelcome(recovered, "You’re all set, alice.");
 
   const bobComposer = bob.getByRole("textbox", { name: "Message" });
   await bobComposer.fill("Message to all Alice devices");

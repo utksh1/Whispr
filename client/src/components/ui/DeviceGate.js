@@ -6,7 +6,9 @@ import { apiRequest } from "@/lib/whispr/api";
 import { approveDevice, assertIdentity, bindDevice, finishPairing, registerDevice } from "@/lib/whispr/device";
 import { prepareHistory, sendHistory } from "@/lib/whispr/history";
 import { pairingCode } from "@/lib/whispr/keys";
-import { createRecovery, readRecovery, importLegacyArchive } from "@/lib/whispr/recovery";
+import { createRecovery, downloadRecovery, readRecovery, importLegacyArchive } from "@/lib/whispr/recovery";
+import { startOnboarding } from "@/lib/whispr/onboarding";
+import { SetupSteps } from "@/components/onboarding/SetupSteps";
 import { openVault, withAccountLock } from "@/lib/whispr/vault";
 
 const HISTORY_ERRORS = {
@@ -15,15 +17,6 @@ const HISTORY_ERRORS = {
   history_target_busy: "That device already has history copies waiting. Open Whispr there so it can take them, then try again.",
   identity_mismatch: "Your account identity changed. Reload this page before copying history.",
 };
-
-function downloadBackup(file) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "whispr-recovery.json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
-}
 
 export function DeviceGate({ data, refresh, children }) {
   const account = data.account.id;
@@ -94,6 +87,7 @@ export function DeviceGate({ data, refresh, children }) {
 
   const hasIdentity = !!data.profile.identityKey;
   return <div className="workspace-empty"><div className="w-full">
+    {!hasIdentity && <SetupSteps current={2} />}
     <h2>Set up this browser</h2>
     <p>Whispr generates and stores this device’s private keys in this browser. A private window may lose its keys when closed.</p>
     {state.local && state.local.identityKey === data.profile.identityKey && <button className="workspace-link" disabled={busy}
@@ -106,6 +100,7 @@ export function DeviceGate({ data, refresh, children }) {
         const backup = mode === "recover" ? await readRecovery(fields.get("backup"), fields.get("secret"), data) : undefined;
         if (mode === "reset" && fields.get("confirm") !== "RESET") throw new Error("confirmation_required");
         await registerDevice(state.vault, data, mode, fields.get("label").trim(), backup);
+        await startOnboarding(state.vault, mode);
       });
     }}>
       {hasIdentity && <label>Setup method<select value={setup} onChange={event => setSetup(event.target.value)}>
@@ -234,7 +229,7 @@ export function DeviceSettings({ data, refresh, state }) {
         <label htmlFor="recovery-key">Copy and save this recovery key</label>
         <input id="recovery-key" className="whispr-secret" readOnly value={backup.secret} spellCheck={false} />
         <button className="workspace-link" onClick={() => {
-          downloadBackup(backup.file);
+          downloadRecovery(backup.file);
           state.vault.put("meta", "recovery", { savedAt: Date.now() })
             .catch(() => setError("The file downloaded, but this browser could not record that it was saved."));
         }}>Download encrypted file</button>
