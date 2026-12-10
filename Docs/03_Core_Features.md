@@ -4,9 +4,15 @@
 
 ## Current application
 
-- `/app`: Supabase account authentication, browser-side P-256/AES-GCM message encryption, server-stored ciphertext, Realtime updates, account discovery and encrypted remote keyring backup.
-- `/demo`: separate Express/Socket.IO demonstration with optional ciphertext-tampering capability.
-- Existing image/file/video flows, secure per-device ratcheting, local encrypted message history, reliable offline outbox, multi-device device fanout and protected local key persistence are **not implemented as designed below**.
+* **API (implemented and tested):**
+  * Google sign-in with revocable sessions.
+  * Profiles and handle directory.
+  * Device registration, pairing approval and revocation, with signed prekeys.
+  * A pending-only ciphertext mailbox (idempotent sends, exact device fan-out, ACK deletion, 14-day expiry, receipts) and Socket.IO hints.
+* **Client:** the browser client is being rebuilt on the new API (`client/src/lib/whispr`).
+* **Removed:** the old Supabase app, the Express demo server and its admin route.
+
+The P0 acceptance criteria below remain the yardstick. A row is complete only when the client side is also tested end to end.
 
 ## P0 — Core architecture and usable private messaging
 
@@ -20,40 +26,28 @@
 | Secure key/recovery management | No plaintext PKCS#8 in `localStorage`, separate login/backup secrets, no silent backup overwrite |
 | Encrypted image and document transfer | Client encryption, authenticated manifest/chunks, private temporary object storage |
 | Account and privacy settings | Device/security settings, retention disclosure, safe errors, recoverability warnings |
-| Security hardening | Strong mandatory secrets, closed demo admin surface, RLS/tenant isolation, negative CI tests |
+| Security hardening | Strong mandatory secrets, no admin surface, server-side account/device authorization, negative CI tests |
 
-### P0 — Scalability requirements for core delivery
+### P0 — Delivery and platform requirements
 
-- Durable PostgreSQL acceptance with sender-visible retryable failure under overload; no `accepted` result before commit.
-- Device-scoped idempotent envelope IDs, keyset mailbox pagination, bounded TTL/expiry, and **transactional outbox** for non-durable WebSocket wake-up hints.
-- Multi-instance-ready stateless realtime gateway and reconnect fetch that survives Redis Pub/Sub loss.
-- Safe public metadata cache allowlist; no plaintext chat/key/backup/session-token values in Redis or a CDN.
-- Per-account/device rate limits, pending-byte caps, connection and media concurrency quotas; conservative behavior when the security counter store fails.
-- Recipient ACK after local durable save, replay/duplicate protection, bounded retries and no cross-device premature envelope deletion.
-- Baseline load tests for queue aging, database saturation and gateway reconnect storms with redacted operational telemetry.
+* **Delivery semantics:**
+  * Nothing is reported as accepted before commit.
+  * Retries are idempotent per `(message, device)`.
+  * Recipients ACK only after their local commit.
+  * Pending mail has a bounded TTL and expiry cleanup.
+  * Hints are sent after commit and are never needed for correctness. *(API: done.)*
+* **Abuse limits:** per-account and per-route rate limits, plus per-IP limits at the edge. Fan-out and envelope sizes are capped. *(Done.)*
+* **Measured capacity:** a load baseline, plus alert thresholds for queue age, DB saturation and reconnect storms. *(Done for one host: [SCALABILITY_BASELINE.md](./SCALABILITY_BASELINE.md).)*
+* **Self-hosted operation:**
+  * No proprietary backend.
+  * Direct OIDC.
+  * PostgreSQL with separate migrator and runtime roles.
+  * HTTPS/WSS reverse proxy.
+  * Backup and restore drills.
+  * CI security-negative tests.
 
-See [Scalability and Caching](./13_Scalability_and_Caching.md). Redis and CDN are **optional infrastructure**, not preconditions to ship the first local-first core.
-
-### P0 — Self-hosted backend requirements
-
-- No runtime dependency on Supabase Auth, PostgREST, Realtime or Storage **after a verified migration**; legacy connections retained only for permitted temporary read/rollback.
-- Reviewed self-hosted OIDC authentication (Keycloak is a candidate), Whispr Auth Controller token validation and stable verified `(issuer,subject)` → local account UUID mapping; no DIY password/OAuth/JWT cryptography.
-- Device enrollment and revocation as independently secured flows; account login alone cannot silently replace a peer E2EE identity.
-- Self-managed PostgreSQL with device-scoped ciphertext mailbox, compact dedup/ACK ledger, transactional event outbox and narrow data access through Whispr controllers.
-- Whispr-owned Socket.IO gateway for wake-up hints; private S3-compatible object store for client-encrypted attachment bytes; optional Redis for reconstructible coordination only.
-- Safe Supabase exit: authorized legacy export, old backup restore under old credential, independent recovery secret rekey, verified client-local history import, rollback and delayed decommission.
-- Docker Compose isolated development stack, production HTTPS/secret isolation, backup/restore drills and CI security-negative tests.
-
-These are **planned acceptance requirements**, not existing deployed features. See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md).
-
-### Deployment-feature separation (TARGET)
-
-- P0 initial text-only cloud deployment: **Vercel Next.js frontend**, **Render API + Socket.IO + OIDC**, and **paid Render PostgreSQL** for device directory, pending encrypted envelopes, dedup and transactional outbox. No AWS S3/R2 bucket is required.
-- P1 encrypted attachments: add private **Cloudflare R2** behind a storage adapter, browser-side encryption/chunking, scoped temporary signed uploads/downloads, exact CORS, retention/cleanup and malicious-file testing. The text-only app works when R2 is not configured.
-- Optional scale: Render Key Value (Redis-compatible) for multiple gateway nodes, presence and targeted cache; never a durable mailbox.
-- Do not treat sleeping free Render web services or 30-day free Postgres as durable real-user hosting.
-
-See [Vercel + Render + Optional R2](./17_Render_Vercel_R2_Deployment.md). All these changes are **planned**, not running.
+  *(Done: [deploy/](../deploy/README.md).)*
+* **Attachments (P1):** client-encrypted chunks in S3-compatible object storage behind a storage adapter. Text messaging never depends on it.
 
 ## P1 — Product completeness
 
@@ -75,4 +69,4 @@ Group messaging (consider MLS), encrypted calling, social/discover feeds, rich r
 
 A ciphertext inspection/tampering demo may be preserved in a separate, non-production-only environment with explicit authorization and never with public privileged admin access. Demo-only controls must not be framed as production features.
 
-See [System Architecture](./04_System_Architecture.md), [Security Flow](./05_Cryptography_Security_Flow.md), [Roadmap](./10_Development_Roadmap.md).
+See [SYSTEM_DESIGN.md](./SYSTEM_DESIGN.md) and the roadmap issue [#34](https://github.com/utksh1/Whispr/issues/34).

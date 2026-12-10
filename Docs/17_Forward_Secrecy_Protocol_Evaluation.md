@@ -2,11 +2,11 @@
 
 ## Status
 
-Evaluation only for issue #5. The current browser ECDH/HKDF/AES-GCM scheme remains in place and must not be described as providing forward secrecy or post-compromise recovery.
+Evaluation for issue #5, which **stays open**. The current design ([SYSTEM_DESIGN.md](./SYSTEM_DESIGN.md) §5) seals each message with HPKE (RFC 9180, DHKEM P-256) to the recipient device's **signed, rotating prekey**. The sender signs every envelope with its device key.
 
 ## Current gap
 
-The current client derives message keys from long-lived P-256 ECDH identity private keys and a per-message salt. A fresh salt changes the derived AES key, but it does not create an ephemeral secret: compromise of the long-lived private key plus captured peer public keys and message metadata can allow an attacker to recompute past shared secrets and decrypt recorded messages. HKDF does not turn static ECDH into a ratchet.
+Each envelope uses a fresh ephemeral sender key, so compromising a *sender* reveals nothing about past messages. Recipient keys are a different matter. Prekeys rotate every 7 days and their private keys are deleted 21 days after rotation. That gives **coarse** forward secrecy: a device compromise exposes recorded ciphertext from roughly the last 3–4 weeks, not just the current message. There is no per-message ratchet, so there is no post-compromise recovery until the next prekey rotation. This document evaluates how to close that gap.
 
 ## Requirements
 

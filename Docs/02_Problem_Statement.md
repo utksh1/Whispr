@@ -28,16 +28,14 @@ Demonstrate two independent devices exchanging E2EE messages while one is offlin
 
 At agreed peak load, the system must preserve per-device mailbox delivery despite Redis notification loss, gateway restarts, duplicate request retries and recipient reconnects. It must apply quotas/backpressure rather than falsely accept undurable messages, retain only bounded pending ciphertext, and prevent a cached device key or CDN object from bypassing access rules. Client-local messages must be recoverable from explicitly configured encrypted backups when storage is lost.
 
-Candidate service targets and measurable traffic formulas are specified in [Scalability and Caching](./13_Scalability_and_Caching.md). No benchmark or operational SLO is claimed yet.
+The measured single-host baseline and the scaling thresholds are in [SCALABILITY_BASELINE.md](./SCALABILITY_BASELINE.md).
 
 ## Control and deployability requirement
 
-Whispr should operate without mandatory Supabase services in its target deployment: run a self-hosted reviewed OIDC provider, Whispr-owned controllers, private PostgreSQL, optional Redis, Socket.IO and a private S3-compatible encrypted-object store. Identity tokens establish authenticated account access, **not** automatic messaging-device trust. Migration must preserve historical ciphertext and recover legacy password-derived encrypted key backups before changing login providers. Avoid writing an insecure custom authentication protocol.
-
-This is a **target requirement**, not an implemented capability. Detailed decision: [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md).
+Whispr runs on infrastructure its operator controls: a container host (or any OCI runtime), PostgreSQL and an HTTPS reverse proxy. It has no proprietary backend service. Google OIDC proves only that someone controls an account. It never makes a messaging device trusted: device keys are certified by the account identity key, and contacts pin that key. Whispr does not implement its own password or OAuth cryptography. See [SYSTEM_DESIGN.md](./SYSTEM_DESIGN.md) §1–4.
 
 ## Non-goals
 
 Immediate group chat, calls, federation, high-scale distributed microservices, guaranteed recipient deletion, anonymity from global observers, or protection from an actively compromised endpoint.
 
-**Current state:** Whispr currently has a functional encrypted-message prototype with permanent ciphertext storage and a separate demo backend; this target behavior is **not yet implemented**. See [Architecture](./04_System_Architecture.md) and [Roadmap](./10_Development_Roadmap.md).
+**Current state:** the API side of this target is implemented and tested (pending-only mailbox, per-device keys, ACK deletion), and the browser client is being rebuilt on it. See [SYSTEM_DESIGN.md](./SYSTEM_DESIGN.md) and the roadmap issue [#34](https://github.com/utksh1/Whispr/issues/34).

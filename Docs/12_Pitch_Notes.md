@@ -12,13 +12,11 @@ Transport encryption does not by itself prevent server operators or attackers fr
 
 ## Current proof of concept
 
-Whispr includes a Next.js/Supabase product route and a separate Express/Socket.IO two-user demo. Encryption uses browser P-256 ECDH, HKDF-SHA256 and AES-GCM. Current server-side ciphertext history, browser key export, login-password-based encrypted backup and missing full key verification mean it **cannot yet promise production-grade secure messaging**.
+Whispr runs a self-hosted API on PostgreSQL. It covers Google sign-in, signed per-device keys and a pending-only mailbox of HPKE-encrypted envelopes that the server deletes after the recipient device acknowledges them. Integration tests and a load baseline cover the API, and the browser client is being rebuilt on it. Whispr **does not yet claim** per-message forward secrecy (a ratchet) or an independent security review.
 
-## Target platform ownership (NOT SHIPPED)
+## Platform ownership
 
-Whispr's planned infrastructure is **self-hosted**: Whispr-owned controllers, a maintained standards-based OIDC identity provider, private PostgreSQL, Socket.IO and private S3-compatible ciphertext storage, with optional Redis. The current `/app` still uses Supabase and the `/demo` backend has a different auth path. Self-hosting adds control **and operational obligations**, not unconditional protection from malicious JavaScript or compromised endpoints.
-
-The migration has specific identity-verification, private-key-backup recovery, local history import and decommission gates. Refer to [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md).
+Whispr is self-hosted: one Node.js API, PostgreSQL and an HTTPS proxy, which can run on any container host. There is no proprietary backend. Self-hosting adds control **and operational obligations**. It does not protect against malicious JavaScript or compromised endpoints.
 
 ## Target differentiation (NOT shipped)
 
@@ -33,13 +31,11 @@ The migration has specific identity-verification, private-key-backup recovery, l
 
 Whispr is designed so chat history remains local while an authoritative pending ciphertext mailbox supports offline devices. Stateless realtime gateways can be scaled independently; Redis may improve ephemeral presence/routing and permitted metadata reads but cannot become the message source of truth. File bytes move as client-encrypted chunks through private object storage rather than overloading the messaging API. A single modular backend is deliberately preferred before distributed infrastructure.
 
-Do not advertise throughput, latency, global availability, Redis, CDN or multi-region capability as **implemented or measured** until deployment and tests support the claim. The detailed plan is [Scalability and Caching](./13_Scalability_and_Caching.md).
+Do not advertise throughput, latency, global availability, Redis, CDN or multi-region capability as **implemented or measured** until deployment and tests support the claim. The measured baseline is [SCALABILITY_BASELINE.md](./SCALABILITY_BASELINE.md).
 
-## Proposed hosting story (NOT SHIPPED)
+## Hosting story
 
-Whispr plans to use **Vercel for its Next.js frontend** and **Render for independently controlled backend controllers, realtime and database operations**. Secure text messaging needs only a durable pending-envelope database, not AWS S3. **Private Cloudflare R2** is a later optional attachment store for ciphertext; Redis/Render Key Value is optional for scaling. The cloud providers host infrastructure but do not decrypt chat content. The architecture is documented, **not deployed or benchmarked**.
-
-Guide: [Vercel + Render + Optional R2](./17_Render_Vercel_R2_Deployment.md).
+The client runs on Vercel or any Next.js host. The API, PostgreSQL and Caddy run on one container host with automatic HTTPS ([deploy/](../deploy/README.md)). Text messaging needs no object storage, and Redis is not needed at the measured scale. The hosts relay ciphertext and never decrypt chat content. Nothing is deployed publicly yet.
 
 ## A grounded closing line
 
@@ -49,4 +45,4 @@ Guide: [Vercel + Render + Optional R2](./17_Render_Vercel_R2_Deployment.md).
 
 Describe **existing** behavior separately from the **target** and never equate "ciphertext visible in admin" with proof against all server compromise. The threat model and protocol still require implementation and review.
 
-Related: [Core Features](./03_Core_Features.md), [Threat Model](./06_Threat_Model.md), [Demo Flow](./11_Demo_Flow.md).
+Related: [Core Features](./03_Core_Features.md), [System design and threat model](./SYSTEM_DESIGN.md).

@@ -22,24 +22,22 @@ People who value private communication, developers reviewing secure messaging de
 
 The relay still sees routing, timing, IP and payload-size metadata. A compromised key directory can attempt identity substitution unless clients verify keys. A hostile web app delivery origin or compromised endpoint can compromise plaintext despite E2EE. Whispr must not claim unconditional secrecy under all forms of server compromise.
 
-## Implementation status
+## Architecture
 
-The current `/app` uses Next.js/Supabase Auth/PostgreSQL/Realtime and permanently retains encrypted messages on the server. Keys are currently exported in browser storage and backups are derived from the sign-in password. `/demo` is a separate Express/Socket.IO harness. Local encrypted history, ratcheting device sessions, temporary mailboxes, encrypted media pipelines and safe recovery described in the design docs are **planned**, not shipped.
+Whispr is self-hosted and has no Supabase dependency. A single Node.js API, a modular monolith, runs in front of PostgreSQL. It signs users in directly with Google OIDC, keeps a registry of signed device keys, and relays per-device HPKE envelopes through a pending-only mailbox. Socket.IO carries wake-up hints only. Conversation history and private keys stay on devices. The full design is in [SYSTEM_DESIGN.md](./SYSTEM_DESIGN.md), and operations are covered in [deploy/README.md](../deploy/README.md).
 
-## Scalability approach
+## Status
 
-The messaging API and realtime gateways should be stateless and replica-ready, while PostgreSQL remains the authoritative short-lived mailbox. Redis is **optional**, holding only reconstructible metadata, ephemeral presence and gateway routing; client-local encrypted history is durable endpoint data, not a remote cache. Media should upload/download encrypted chunks directly through private storage capabilities with optional authorized CDN delivery. Add partitioning, distributed brokers and region-specific mailbox owners only when measurable requirements justify them.
+* **Implemented and tested:**
+  * The API, which covers accounts, profiles and directory, devices (first, pairing, reset and revocation), signed prekeys, the mailbox with exact device fan-out, idempotency, ACK deletion, expiry and receipts, and realtime hints.
+  * The shared protocol modules.
+  * Integration tests against real PostgreSQL.
+  * A load baseline ([SCALABILITY_BASELINE.md](./SCALABILITY_BASELINE.md)).
+  * CI and a reference deployment.
+* **In progress:** the browser client on the new API (`client/`).
+* **Not yet claimed:**
+  * A ratcheting protocol with per-message forward secrecy ([17](./17_Forward_Secrecy_Protocol_Evaluation.md)).
+  * An independent security review.
+  * Attachments, groups and native apps.
 
-See [Scalability and Caching](./13_Scalability_and_Caching.md). These capabilities are **planned**, not current deployment characteristics.
-
-## Platform ownership decision
-
-The **target Whispr platform is self-hosted**, not Supabase-backed. Retain Next.js and useful hardened Express/Socket.IO components, but replace browser-direct Supabase Auth/Postgres/Realtime/Storage integration with a Whispr-owned authenticated API, reviewed cloud-hosted OIDC provider, private cloud-managed PostgreSQL (or self-operated equivalent), private cloud encrypted-object storage and optional managed Redis. The OIDC provider owns login credentials; backend controllers own account/device/mailbox/media authorization; clients own history and E2EE keys.
-
-Keep the current Supabase-backed `/app` running only until verified account mapping, old key-backup recovery, client ciphertext import, safe cutover and rollback obligations are met. See [Self-Hosted Backend and Supabase Exit](./15_Self_Hosted_Backend_and_Supabase_Exit.md).
-
-## Direction
-
-Keep the existing application and useful UI/auth/database infrastructure, then migrate incrementally: security hardening → canonical schema → local encrypted persistence → reviewed messaging protocol → mailbox delivery → encrypted media → device linking and recovery → verified legacy history migration.
-
-Read [Architecture](./04_System_Architecture.md), [Threat Model](./06_Threat_Model.md), [Core Features](./03_Core_Features.md), and [Roadmap](./10_Development_Roadmap.md).
+Whispr is **not production-ready** until the client, an external review and a staging deployment are complete.
