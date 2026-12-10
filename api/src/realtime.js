@@ -8,7 +8,7 @@ const RELISTEN_MS = 2_000;
 const room = deviceId => 'device:' + deviceId;
 
 /**
- * Socket.IO carries hints only ('mailbox', 'receipt', 'device', 'revoked'); clients fetch content over HTTPS.
+ * Socket.IO carries hints only ('mailbox', 'receipt', 'signal', 'device', 'revoked'); clients fetch content over HTTPS.
  * Every replica LISTENs on Postgres, so a NOTIFY from any replica's committed transaction reaches the right socket.
  */
 export function attachRealtime(httpServer, { settings, sessions, listenConfig, log }) {
@@ -41,7 +41,8 @@ export function attachRealtime(httpServer, { settings, sessions, listenConfig, l
       io.in(room(deviceId)).disconnectSockets(true);
       return;
     }
-    io.to(room(deviceId)).emit(channel === NOTIFY_DEVICE ? 'device' : kind === 'receipt' ? 'receipt' : 'mailbox');
+    const event = channel === NOTIFY_DEVICE ? 'device' : ['receipt', 'signal'].includes(kind) ? kind : 'mailbox';
+    io.to(room(deviceId)).emit(event);
   };
   const listener = listen(listenConfig, dispatch, log);
 

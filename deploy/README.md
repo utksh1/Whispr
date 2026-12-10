@@ -103,6 +103,16 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env --profile media run
 
 The self-hosted web client's CSP allows the media origin automatically. On Vercel, add it to the client's own `connect-src`, together with `media-src blob:`.
 
+### Calls relay (optional)
+
+Calls connect browser to browser. Between many home and mobile networks that needs a relay; without one, such calls end with "Could not connect". To run coturn on this host:
+
+1. Open UDP and TCP port 3478 and UDP ports 49160-49400 in the host firewall.
+2. In `.env`, set `TURN_SECRET` (`openssl rand -hex 32`), `TURN_URLS=turn:api.example.com:3478?transport=udp,turn:api.example.com:3478?transport=tcp` and `STUN_URLS=stun:api.example.com:3478`. Behind NAT (most cloud VMs), also set `TURN_EXTERNAL_IP` to the public address.
+3. Add `--profile calls` to every command.
+
+The relay runs with host networking, forwards only encrypted media, refuses to relay to private, loopback and link-local addresses, and limits allocations. TLS on the relay (`turns:`) is not configured; media is end-to-end encrypted either way, but some strict firewalls allow only TLS on port 443.
+
 ### Client on Vercel
 
 * Set **Root Directory** to `client`.

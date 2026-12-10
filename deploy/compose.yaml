@@ -3,7 +3,8 @@
 #   docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
 # To serve the Next.js client from this host instead of Vercel, add `--profile web`
 # and set CADDY_SITES='*.caddy' in deploy/.env. To self-host encrypted media (photos and files),
-# add `--profile media` and set CADDY_MEDIA=media.caddy (deploy/README.md §4).
+# add `--profile media` and set CADDY_MEDIA=media.caddy (deploy/README.md §4). For calls across strict NATs,
+# add `--profile calls` and set TURN_SECRET (a coturn relay on this host).
 name: whispr
 
 x-db-connection: &db-connection
@@ -100,6 +101,9 @@ services:
       MEDIA_S3_REGION: ${MEDIA_S3_REGION:-}
       MEDIA_S3_ACCESS_KEY_ID: ${MEDIA_S3_ACCESS_KEY_ID:-}
       MEDIA_S3_SECRET_ACCESS_KEY: ${MEDIA_S3_SECRET_ACCESS_KEY:-}
+      STUN_URLS: ${STUN_URLS:-}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
     volumes:
       - ./secrets/db-ca.crt:/run/whispr/db-ca.crt:ro
     depends_on:
@@ -144,6 +148,44 @@ services:
     logging: *logging
     # Only the API and Caddy can reach the store, on a network with no internet access.
     networks: [store]
+
+  # TURN/STUN relay for calls (coturn). Relays only DTLS-SRTP ciphertext between browsers; credentials are
+  # short-lived and derived from TURN_SECRET by the API, with one TURN user per account (so --user-quota
+  # caps each account), and each session is limited to 4 Mbit/s. Host networking: relays need many UDP ports and the
+  # host's real addresses. Peers in private, loopback and link-local ranges are refused, so the relay can never
+  # be used to reach this host's or its network's internal services.
+  turn:
+    <<: *hardening
+    profiles: [calls]
+    image: coturn/coturn:4.7.0
+    network_mode: host
+    # The turnserver binary carries this file capability; without it in the bounding set exec is refused.
+    cap_add: [NET_BIND_SERVICE]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        [ $${#TURN_SECRET} -ge 32 ] || { echo 'set TURN_SECRET (32+ characters)' >&2; exit 1; };
+        printf 'static-auth-secret=%s\n' "$$TURN_SECRET" > /tmp/turnserver.conf &&
+        exec turnserver -c /tmp/turnserver.conf --use-auth-secret --realm="$$TURN_REALM" --fingerprint
+        --listening-port=3478 --min-port=49160 --max-port=49400 --no-tls --no-dtls --no-cli
+        --userdb=/tmp/turndb --pidfile=/tmp/turnserver.pid --log-file=stdout --simple-log
+        --stale-nonce=600 --user-quota=8 --total-quota=240 --max-bps=4000000 --no-multicast-peers --no-tcp-relay
+        --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255
+        --denied-peer-ip=100.64.0.0-100.127.255.255 --denied-peer-ip=127.0.0.0-127.255.255.255
+        --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255
+        --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=198.18.0.0-198.19.255.255
+        --denied-peer-ip=::1 --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+        --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+        --denied-peer-ip=192.0.0.0-192.0.0.255 --denied-peer-ip=240.0.0.0-255.255.255.255
+        --denied-peer-ip=::ffff:0.0.0.0-::ffff:255.255.255.255 --denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff
+        $${TURN_EXTERNAL_IP:+--external-ip=$$TURN_EXTERNAL_IP}
+    environment:
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_REALM: ${API_DOMAIN:?Set API_DOMAIN in deploy/.env}
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
+    tmpfs: ["/tmp:size=16m"]
+    restart: unless-stopped
+    logging: *logging
 
   web:
     <<: *hardening

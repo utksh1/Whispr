@@ -11,7 +11,7 @@ Whispr is a browser messenger in which:
 3. **Identity is verifiable.** Signing in with Google proves control of a Google account, not ownership of a messaging key. Each account has an identity key whose fingerprint users can compare (safety numbers), and key changes are blocking events.
 4. **The backend is ordinary infrastructure.** It is a Node.js container and a PostgreSQL database. There is no Supabase, Firebase, managed realtime service or mandatory cache, and any host that runs a container with long-lived HTTP connections works.
 
-Not built yet: group chats, voice and video calls, native apps, and multi-region deployment (see §13). Server-side message search stays out of scope, because the server never holds plaintext.
+Not built yet: group chats, group calls, native apps, and multi-region deployment (see §13). Server-side message search stays out of scope, because the server never holds plaintext.
 
 ## 2. Components
 
@@ -163,6 +163,7 @@ erDiagram
   devices ||--o| push_subscriptions : "wake-up endpoint"
   devices ||--o{ history_parts : "history copy in transit"
   accounts ||--o{ media_objects : "uploaded media"
+  devices ||--o{ call_signals : "call setup in transit"
 ```
 
 | Table | Purpose | Retention |
@@ -177,6 +178,7 @@ erDiagram
 | `pending_envelopes` | Signed ciphertext for one recipient device | Deleted at ACK, expiry or revocation |
 | `history_parts` | Signed, HPKE-sealed parts of a history copy from one own device to another | Until the target merges it, revocation, or 7 days |
 | `media_objects` | ID, uploader, ciphertext size and expiry of each encrypted file in object storage (no names, types or keys) | 14 days; abandoned uploads 1 hour |
+| `call_signals` | Sealed, signed WebRTC offers, answers and hang-ups for one device | Until acknowledged; at most 2 minutes |
 | `push_subscriptions` | One browser push endpoint URL per device (no keys, no content) | Until alerts are turned off, sign-out, revocation or the push service reports it gone |
 
 There is **no** server table of conversations or messages. One-to-one membership is the pair named in a send request. Group chat (planned) will add an explicit membership table.
@@ -209,6 +211,9 @@ All bodies are JSON (request bodies are capped at 256 KiB) and every response se
 | `GET /v1/media` | Signed in | Whether media is on, and the size limit |
 | `POST /v1/media` · `POST /v1/media/:id/complete` | Active device | Reserve an object and get a presigned upload URL for exactly that many bytes; confirm the upload (§8.3) |
 | `GET /v1/media/:id` | Active device | A 5-minute presigned download URL for a completed object |
+| `GET /v1/calls/ice` | Active device | STUN/TURN servers for a call, with a TURN credential that expires (§8.4) |
+| `POST /v1/calls/signals` | Active device | Relay sealed call signals to the peer's or this account's devices |
+| `POST /v1/calls/signals/fetch` · `POST /v1/calls/signals/ack` | Active device | This device's waiting signals; acknowledge (delete) them up to a sequence number |
 | `GET /v1/push` | Signed in | Whether background alerts are on, and the server's VAPID public key |
 | `PUT` / `DELETE /v1/devices/self/push` | Active / bound device | Register or remove this device's push endpoint (§8.1) |
 | `GET /livez`, `GET /readyz` | Orchestrator | Liveness; readiness (database, grants, migration checksums) |
@@ -294,6 +299,18 @@ Photos, videos and files up to 25 MiB travel as ciphertext through S3-compatible
 * **Storage access:** the API signs URLs (AWS Signature Version 4) and reaches the store only to check sizes and delete. Media bytes never pass through the API. `npm run media:setup` creates the bucket and allows browser requests (CORS) only from the web origin. Presigned URL signatures are removed from Caddy's access and error logs.
 * **Self-hosted store:** SeaweedFS refuses to start without real keys, keeps its master, volume and filer on loopback, and sits on an internal network shared only with the API and Caddy. Only the signature-checking S3 gateway is reachable. Caddy serves every object as an `application/octet-stream` attachment under a sandbox CSP and hides the store's status pages.
 
+### 8.4 Voice and video calls
+
+One-to-one calls use WebRTC. Audio and video are encrypted end to end by DTLS-SRTP between the two browsers; the server never carries media, only (optionally) a TURN relay forwards the encrypted packets.
+
+* **Signalling:** the offer and answer carry the DTLS fingerprints that key the media encryption, so they must not be swappable. Each signal (`offer`, `answer`, `decline`, `busy`, `cancel`, `hangup`, `handled`) is HPKE-sealed to one device's prekey and signed by the sender's device key, like a message, under its own header type (`whispr.signal.v1`), so a signal can never be taken for a message or the other way round. Receivers verify the sender's device certificate under the pinned identity, refuse signals more than 90 seconds old or ahead, and accept an answer or hang-up only from the device that took part. The API relays signals through `call_signals` and a socket `signal` hint. A device fetches its signals and then acknowledges what it processed, so a network error mid-batch loses nothing; anything older than 2 minutes is never handed out and is swept. One account may send another at most 30 signals a minute, and a device with 50 signals waiting accepts no more.
+* **Ringing:** an offer goes to every device of the peer. The first device to answer wins; the caller cancels the others, and the answering device tells its own account's other devices the call was handled, so they stop ringing. Calls ring for 45 seconds from when the offer was sent. A second call while one is in progress gets `busy` (at most one automatic reply per caller every 30 seconds). Before an answer, only devices the call rang can decline or report busy; afterwards only the answering device can hang up.
+* **Answering:** the ring prompt shows the caller's handle and whether you have verified them, or a warning when you have never exchanged messages (display names are not unique). Its buttons ignore input for 0.7 seconds after it appears, and a video call can be answered with audio only.
+* **Teardown:** every setup step re-checks that its call is still live. If the user hangs up while the browser is still asking for the microphone or camera, or while an offer or answer is in flight, the tracks are stopped, the connection is closed and the other side is told; a call never connects without its UI.
+* **Connectivity:** ICE candidates are gathered before an offer or answer is sent (no trickle), so setup takes one message each way. The callee gathers candidates (and so reveals its addresses) only after accepting. Without STUN/TURN only direct connections work, which is enough on one network but fails between many home and mobile networks. `GET /v1/calls/ice` returns the configured STUN servers and a TURN credential valid for an hour (coturn's shared-secret scheme): the relay stores no user passwords. The credential's user is an HMAC tag of the account, so the relay's per-user quota limits each account without learning which one it is.
+* **Relay:** the reference deployment's coturn (`--profile calls`) refuses to relay to private, loopback, link-local and other special-purpose addresses, relays UDP only, limits allocations per account and in total and bandwidth per session, and does not start without its secret.
+* **Where it rings:** calls ring on the Messages page while it is open, including in a background tab (with an alert when alerts are on). One tab per browser handles calls (a Web Lock picks it), so tabs never take each other's signals. Push does not wake a closed browser for a call.
+
 ## 9. Client architecture
 
 `client/src/lib/whispr/`:
@@ -356,4 +373,3 @@ The web app and the API live on **split hosts**, for example `app.example.com` a
 * Backup and restore of conversation history. Identity recovery files cover the account identity key.
 * Group conversations (membership table plus a reviewed group protocol such as MLS).
 * A reviewed Double Ratchet once a maintained browser implementation exists (#5).
-* One-to-one voice and video calls (WebRTC, signalled over the existing channel, with a self-hosted TURN relay).

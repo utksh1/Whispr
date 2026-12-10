@@ -1,4 +1,5 @@
 import { revokeDevices } from './devices.js';
+import { SIGNAL_TTL } from './calls.js';
 import { transaction } from './db.js';
 import { sweepMedia } from './media.js';
 
@@ -34,6 +35,7 @@ export async function sweepOnce(pool) {
         OR revoked_at < now() - interval '1 day' LIMIT ${BATCH} FOR UPDATE SKIP LOCKED)`);
   await pool.query(`DELETE FROM whispr_app.auth_flows WHERE expires_at <= now()`);
   await pool.query(`DELETE FROM whispr_app.device_pairings WHERE created_at < now() - interval '${PAIRING_TTL}'`);
+  await pool.query(`DELETE FROM whispr_app.call_signals WHERE created_at < now() - interval '${SIGNAL_TTL}'`);
   // No row lock: the runtime role may not UPDATE history parts, and two replicas deleting the same rows is harmless.
   const { rowCount: history } = await pool.query(`DELETE FROM whispr_app.history_parts
     WHERE (target_device_id, transfer_id, part_index) IN (

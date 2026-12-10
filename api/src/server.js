@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { createApp } from './app.js';
+import { iceConfig } from './calls.js';
 import { databaseConfig, poolSize, serverConfig } from './config.js';
 import { authConfig, googleOidc } from './google-oidc.js';
 import { logger } from './log.js';
@@ -22,7 +23,9 @@ try {
   if (!push) log.info('push_disabled');
   const media = storageConfig(process.env);
   if (!media) log.info('media_disabled');
-  const app = createApp({ pool, settings, provider, expectedMigrations, listenConfig: runtime, log, push, media });
+  const ice = iceConfig(process.env);
+  if (!ice?.turn.length) log.info('turn_disabled');
+  const app = createApp({ pool, settings, provider, expectedMigrations, listenConfig: runtime, log, push, media, ice });
 
   let stopping = false;
   const shutdown = () => {

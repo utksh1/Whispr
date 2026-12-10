@@ -364,3 +364,43 @@ button:disabled { cursor: not-allowed; }
 /* Inline checkbox inside auth-style forms (e.g. "Copy my message history"). */
 .auth-form .whispr-check { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 550; }
 .auth-form .whispr-check input { width: 18px; height: 18px; padding: 0; accent-color: #668c4d; }
+
+/* Calls: a floating card over the messenger; video calls fill the screen on phones. */
+.thread-action:disabled { opacity: .45; cursor: not-allowed; }
+.thread-action:disabled:hover { background: none; }
+.call-panel { position: fixed; z-index: 150; right: clamp(12px, 3vw, 28px); bottom: clamp(12px, 3vw, 28px); display: grid; justify-items: center; gap: 12px; width: min(360px, calc(100vw - 24px)); padding: 22px 20px 18px; border-radius: 18px; background: var(--ink); color: #f5f8f1; box-shadow: 0 18px 50px rgba(10, 28, 22, .35); animation: call-in 240ms var(--ease-out); }
+.call-panel.has-video { width: min(720px, calc(100vw - 24px)); padding: 0 0 16px; overflow: hidden; }
+.call-identity { display: grid; justify-items: center; gap: 8px; }
+.call-identity h2 { font-size: 18px; font-weight: 700; }
+.call-remote { width: 100%; aspect-ratio: 16 / 9; background: #000; object-fit: cover; }
+.call-self { position: absolute; top: 12px; right: 12px; width: 28%; max-width: 160px; aspect-ratio: 4 / 3; border: 2px solid rgba(255, 255, 255, .7); border-radius: 10px; background: #111; object-fit: cover; transform: scaleX(-1); }
+.call-panel:not(.has-video) .call-self { position: static; width: 120px; transform: scaleX(-1); }
+.call-status { color: #d8e6d2; font-size: 14px; text-align: center; }
+.call-elapsed { font-variant-numeric: tabular-nums; }
+.call-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.call-button { min-width: 88px; height: 42px; padding: 0 16px; border-radius: 21px; background: rgba(255, 255, 255, .14); color: #fff; font-size: 14px; font-weight: 650; transition: background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out); }
+.call-button:hover { background: rgba(255, 255, 255, .24); }
+.call-button:active { transform: scale(.96); }
+.call-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.call-button[aria-pressed="true"] { background: #f5f8f1; color: var(--ink); }
+.call-button.is-accept { background: #2f8a55; }
+.call-button.is-accept:hover { background: #267447; }
+.call-button.is-end { background: var(--alert); }
+.call-button.is-end:hover { background: #8f2c3f; }
+@keyframes call-in { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+/* Above the phone bottom navigation (shown up to 767px); a video call covers the whole screen instead. */
+@media (max-width: 767px) {
+  .call-panel:not(.has-video) { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 640px) {
+  .call-panel.has-video { inset: 0; width: auto; border-radius: 0; align-content: end; }
+  .call-panel.has-video .call-remote { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; }
+  .call-panel.has-video .call-status, .call-panel.has-video .call-controls { position: relative; }
+}
+@media (prefers-reduced-motion: reduce) { .call-panel { animation: none; } }
+.call-handle { color: #b9cdb3; font-size: 13px; }
+.call-trust { max-width: 30ch; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 650; text-align: center; }
+.call-trust.is-verified { background: #2f8a5533; color: #c9f0d6; }
+.call-trust.is-unverified { background: #ffffff1f; color: #e7efe3; }
+.call-trust.is-unknown { background: #a8364b55; color: #ffe0e5; }
+.call-button:disabled { opacity: .5; cursor: default; }

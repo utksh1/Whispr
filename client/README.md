@@ -12,7 +12,7 @@ The Next.js client supports Google sign-in, device enrollment and pairing, conta
 
 | Route | What it does |
 |---|---|
-| `/app` | Sign-in, profile setup, device setup, then Messages: conversation list with previews and unread counts, day-grouped thread, safety-number check, Enter-to-send composer with encrypted photo and file attachments (when the server has media storage), delete-from-this-browser. On phones the list and thread are separate views. |
+| `/app` | Sign-in, profile setup, device setup, then Messages: conversation list with previews and unread counts, day-grouped thread, safety-number check, Enter-to-send composer with encrypted photo and file attachments (when the server has media storage), voice and video calls, delete-from-this-browser. On phones the list and thread are separate views. |
 | `/app/contacts` | Directory search by handle, plus contacts saved on this browser with their verification state. |
 | `/app/notifications` | Activity: devices waiting for approval, unsent messages, unread conversations, and a reminder if no recovery file was saved from this browser. |
 | `/app/settings` | Edit display name and handle, message alerts, sign out. Alerts name the sender while a tab is open; with push configured on the server, a generic alert also arrives when Whispr is closed. Message text is never shown. |

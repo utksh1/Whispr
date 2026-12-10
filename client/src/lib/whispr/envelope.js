@@ -140,3 +140,46 @@ export async function openPairing({ account, device, approver, approverSigningKe
   const bytes = await open(keyPair, info, utf8(canonical({ account, device, approver })), { enc, ct });
   return JSON.parse(new TextDecoder().decode(bytes));
 }
+
+const signalInfo = (device, prekeyId) => canonicalBytes({ t: "whispr.signal-info.v1", device, prekeyId });
+/** Call signals older (or newer) than this are refused, so a recorded offer cannot be replayed to ring later. */
+export const SIGNAL_MAX_AGE_MS = 90_000;
+const MAX_SIGNAL_BYTES = 16384;
+
+/**
+ * Seals one call signal (an object, e.g. a WebRTC offer) for one device and signs it. The header is a
+ * different type from message envelopes, so a signal can never be accepted as a message or vice versa.
+ */
+export async function sealSignal({ sender, recipient, call, sentAt, payload }) {
+  const header = { t: "whispr.signal.v1", v: 1, call, sentAt, senderAccount: sender.account, senderDevice: sender.device,
+    recipientAccount: recipient.account, recipientDevice: recipient.device, prekeyId: recipient.prekeyId };
+  const plaintext = utf8(JSON.stringify(payload));
+  if (plaintext.length > MAX_SIGNAL_BYTES) throw new ProtocolError("signal_too_large");
+  const { enc, ct } = await seal(recipient.prekey, signalInfo(recipient.device, recipient.prekeyId), canonicalBytes(header),
+    plaintext);
+  const sig = await signStatement(sender.signingPrivateKey, { t: "whispr.signal.v1", header, enc, ct });
+  return { header, enc, ct, sig };
+}
+
+/** Opens a call signal addressed to this device; `senderSigningKey` must come from a verified device certificate. */
+export async function openSignal({ envelope, self, senderSigningKey, prekeys, now = Date.now() }) {
+  const { header, enc, ct, sig } = envelope ?? {};
+  if (header?.t !== "whispr.signal.v1" || header.v !== 1 || header.recipientDevice !== self.device ||
+      header.recipientAccount !== self.account) {
+    throw new ProtocolError("not_for_this_device");
+  }
+  if (!Number.isSafeInteger(header.sentAt) || Math.abs(now - header.sentAt) > SIGNAL_MAX_AGE_MS) {
+    throw new ProtocolError("stale_signal");
+  }
+  if (!(await verifyStatement(senderSigningKey, { t: "whispr.signal.v1", header, enc, ct }, sig))) {
+    throw new ProtocolError("bad_signal_signature");
+  }
+  const keyPair = prekeys.get(header.prekeyId);
+  if (!keyPair) throw new ProtocolError("unknown_prekey");
+  const bytes = await open(keyPair, signalInfo(header.recipientDevice, header.prekeyId), canonicalBytes(header), { enc, ct });
+  try {
+    return { header, payload: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+  } catch {
+    throw new ProtocolError("bad_signal");
+  }
+}

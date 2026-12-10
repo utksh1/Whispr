@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { io } from "socket.io-client";
 import { API_ORIGIN, apiRequest } from "@/lib/whispr/api";
@@ -10,12 +10,14 @@ import { rotatePrekey } from "@/lib/whispr/device";
 import {
   deleteConversation, loadContact, markRead, queueMessage, retryMessage, sweepMailbox, syncOutbox, updateTrust, UUID,
 } from "@/lib/whispr/messenger";
-import { notificationState, notifyNewMessages } from "@/lib/whispr/preferences";
+import { createCallController } from "@/lib/whispr/call-controller";
+import { notificationState, notifyIncomingCall, notifyNewMessages } from "@/lib/whispr/preferences";
 import { receiveHistory } from "@/lib/whispr/history";
 import { loadAttachment, prepareMedia, uploadAttachment } from "@/lib/whispr/media";
 import { enablePush } from "@/lib/whispr/push";
 import { withAccountLock } from "@/lib/whispr/vault";
 import { Avatar } from "./Avatar";
+import { CallPanel } from "./CallPanel";
 import { Composer } from "./Composer";
 import { ConversationList } from "./ConversationList";
 import { IdentityPanel } from "./IdentityPanel";
@@ -107,6 +109,10 @@ export function Messenger({ data, refresh, state }) {
   const [sendingLabel, setSendingLabel] = useState("Sending…");
   const [files, setFiles] = useState({});
   const [mediaEnabled, setMediaEnabled] = useState(false);
+  const [call, setCall] = useState(null);
+  const [callsReady, setCallsReady] = useState(false);
+  const calls = useRef(null);
+  const contactsRef = useRef([]);
   const [connection, setConnection] = useState("connecting");
 
   const draft = drafts[peer] || "";
@@ -114,6 +120,37 @@ export function Messenger({ data, refresh, state }) {
   const file = files[peer] || null;
   const setFile = value => setFiles(previous => ({ ...previous, [peer]: value }));
   const loadMedia = useCallback(attachment => loadAttachment(vault, attachment), [vault]);
+
+  const makeCallController = useEffectEvent(() => {
+    const nameOf = id => contactsRef.current.find(contact => contact.accountId === id)?.displayName || "Someone";
+    return createCallController({
+      vault, account, local, getKeys: () => vault.getKeys(local.id), withLock: task => withAccountLock(account, task),
+      onChange: setCall, onIncoming: incoming => notifyIncomingCall(nameOf(incoming.peer)),
+    });
+  });
+
+  // One call controller per browser (a Web Lock elects one tab), so tabs never take each other's signals;
+  // another tab takes over when that one closes. Recreated only for a different account or device.
+  useEffect(() => {
+    let stopped = false;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    navigator.locks.request(`whispr-calls-${account}`, async () => {
+      if (stopped) return;
+      const controller = makeCallController();
+      calls.current = controller;
+      setCallsReady(true);
+      controller.poll().catch(() => {});
+      await held;
+      controller.dispose();
+      calls.current = null;
+    }).catch(() => {});
+    return () => {
+      stopped = true;
+      setCallsReady(false);
+      release();
+    };
+  }, [account, local.id]);
 
   useEffect(() => {
     let active = true;
@@ -137,6 +174,7 @@ export function Messenger({ data, refresh, state }) {
         .map(message => nameOf(message.peer)));
     }
     seenIncoming.current = new Set(incoming.map(message => message.id));
+    contactsRef.current = contacts;
     setSnapshot({ messages: sorted, contacts, archives, reads });
   }, [vault]);
 
@@ -187,6 +225,9 @@ export function Messenger({ data, refresh, state }) {
     socket.on("disconnect", () => setConnection("offline"));
     socket.on("connect_error", () => setConnection("offline"));
     socket.on("revoked", () => refresh());
+    const pollCalls = () => { calls.current?.poll().catch(() => {}); };
+    socket.on("signal", pollCalls);
+    socket.on("connect", pollCalls);
     window.addEventListener("online", sweep);
     const timer = setInterval(sweep, RESWEEP_MS);
     sweep();
@@ -237,6 +278,12 @@ export function Messenger({ data, refresh, state }) {
   const peerHandle = current?.contact?.pin.handle || savedContact?.handle;
   const activeArchive = !peer ? archives.find(item => item.id === archiveId) : null;
   const view = peer || activeArchive ? "thread" : "list";
+  const canCall = callsReady && !!current?.contact && !current.contact.changed && (!call || call.phase === "ended");
+  const callContact = call ? snapshot.contacts.find(contact => contact.accountId === call.peer) : null;
+  const callName = callContact?.displayName || "Someone";
+  // A caller you have never exchanged messages with is flagged before you answer: display names are not unique.
+  const callTrust = callContact?.verified ? "verified"
+    : call && snapshot.messages.some(message => message.peer === call.peer) ? "unverified" : "unknown";
   const disabledReason = !current ? "Loading contact keys…"
     : !current.contact ? "Could not load this contact’s keys. Retrying; saved messages are still shown."
     : current.contact.changed ? "Sending is blocked until you review the contact’s new identity above." : "";
@@ -257,6 +304,10 @@ export function Messenger({ data, refresh, state }) {
       await sync();
     } catch { setError("Could not retry this message. If the contact’s identity changed, verify it first."); }
   }, [inSession, local, sync, vault]);
+
+  function startCall(video) {
+    if (peer) calls.current?.start(peer, { video }).catch(() => {});
+  }
 
   async function handleSend(event) {
     event.preventDefault();
@@ -335,6 +386,10 @@ export function Messenger({ data, refresh, state }) {
   }
 
   return <div className="messenger" data-view={view}>
+    {call && <CallPanel key={call.id} call={call} peerName={callName} peerHandle={callContact?.handle} trust={callTrust}
+      onAccept={options => calls.current?.accept(options)}
+      onDecline={() => calls.current?.decline()} onHangup={() => calls.current?.hangup()}
+      onToggleMute={() => calls.current?.toggleMute()} onToggleCamera={() => calls.current?.toggleCamera()} />}
     <div className="whispr-inbox-header">
       <div><h1 ref={node => { focusTarget.current.list = node; }} tabIndex={-1}>Messages</h1><ConnectionBadge connection={connection} /></div>
       <Link className="workspace-link" href="/app/contacts">Find a contact ↗</Link>
@@ -350,6 +405,8 @@ export function Messenger({ data, refresh, state }) {
             <Avatar name={peerName} size="lg" />
             <div className="thread-title"><h2 ref={node => { focusTarget.current.thread = node; }} tabIndex={-1}>{peerName}</h2>
               {peerHandle && <p>@{peerHandle}</p>}</div>
+            <button type="button" className="thread-action" disabled={!canCall} onClick={() => startCall(false)}>Voice call</button>
+            <button type="button" className="thread-action" disabled={!canCall} onClick={() => startCall(true)}>Video call</button>
             {conversation.length > 0 && <button type="button" className="thread-action" aria-label="Delete conversation" onClick={handleDelete}>
               Delete<span className="thread-action-long"> conversation</span>
             </button>}

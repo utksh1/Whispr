@@ -70,6 +70,8 @@ export async function revokeDevices(db, deviceIds) {
   await db.query('DELETE FROM whispr_app.push_subscriptions WHERE device_id = ANY($1::uuid[])', [deviceIds]);
   await db.query(`DELETE FROM whispr_app.history_parts
     WHERE target_device_id = ANY($1::uuid[]) OR sender_device_id = ANY($1::uuid[])`, [deviceIds]);
+  await db.query(`DELETE FROM whispr_app.call_signals
+    WHERE recipient_device_id = ANY($1::uuid[]) OR sender_device_id = ANY($1::uuid[])`, [deviceIds]);
   await notifyDevices(db, NOTIFY_DEVICE, deviceIds, 'revoked');
 }
 

@@ -73,6 +73,9 @@ Inject the Google OAuth web-client credentials into the **API server only** and 
 | `MEDIA_S3_ENDPOINT`, `MEDIA_S3_BUCKET`, `MEDIA_S3_ACCESS_KEY_ID`, `MEDIA_S3_SECRET_ACCESS_KEY` | Optional, set together: an S3-compatible store for encrypted media (path-style URLs). Leave all unset to turn media off. Run `npm run media:setup` once (and after changing `WHISPR_WEB_ORIGIN`) to create the bucket and its CORS rule. |
 | `MEDIA_S3_PUBLIC_ENDPOINT` | The store's origin as browsers reach it, when it differs from the API's (e.g. `https://media.example.com` in front of `http://media:8333`); must be HTTPS in production |
 | `MEDIA_S3_REGION` | Signing region; defaults to `us-east-1` (R2 uses `auto`) |
+| `STUN_URLS` | Optional, comma-separated `stun:host[:port]` URLs handed to browsers for calls |
+| `TURN_URLS`, `TURN_SECRET` | Optional, set together: `turn:`/`turns:` URLs of a coturn relay and its `static-auth-secret` (32+ characters). The API derives short-lived credentials from the secret. |
+| `TURN_TTL_SECONDS` | Lifetime of a TURN credential, 600-86400; default 3600 |
 
 Use exactly those URL origins with no paths or trailing slash. Register `<WHISPR_API_ORIGIN>/auth/google/callback` exactly in Google's redirect URI settings. Use HTTPS and a same-site pair of frontend/API origins (or the same origin); unrelated sites are not supported by the Lax session cookie. HTTP loopback is allowed only outside production. The local `compose.yaml` defaults them to a loopback-only placeholder client (`http://localhost:8080` and `http://localhost:3000`). Real sign-in there needs your own Google client in `.env`; for offline development, run the API with `node src/server.js` and `OIDC_ISSUER` pointing at the mock provider (see the table above). For production, use the reference deployment in [`deploy/`](../deploy/README.md). Restart or redeploy to change these settings.
 

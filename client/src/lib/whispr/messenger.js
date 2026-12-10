@@ -41,7 +41,7 @@ export async function updateTrust(vault, accountId, expected, action) {
   }
 }
 
-async function verifiedDevices(vault, directory, identityKey, omit) {
+export async function verifiedDevices(vault, directory, identityKey, omit) {
   const devices = [];
   for (const entry of directory.devices) {
     if (entry.id === omit) continue;

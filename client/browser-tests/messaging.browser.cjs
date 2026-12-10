@@ -49,10 +49,13 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
     webOrigin + "/app");
   const history = page => page.getByRole("log", { name: "Conversation history" });
 
-  const browser = await chromium.launch();
+  // Calls: Chromium's fake camera and microphone, with permission prompts accepted.
+  // Local IPs stay visible (no mDNS names) so two pages on this machine can connect without a STUN server.
+  const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+    "--disable-features=WebRtcHideLocalIpsWithMdns"] });
   t.after(() => browser.close());
   async function signIn(subject, width = 1440, page) {
-    page ??= await browser.newPage({ viewport: { width, height: 900 } });
+    page ??= await browser.newPage({ viewport: { width, height: 900 }, permissions: ["camera", "microphone"] });
     await page.goto(webOrigin + "/app");
     await page.getByRole("button", { name: "Continue with Google" }).click();
     await page.getByLabel("Subject").fill(subject);
@@ -155,6 +158,22 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   const photo = history(pair).getByRole("img", { name: /^pixel\./ });
   await photo.waitFor();
   assert.ok(await photo.evaluate(image => image.complete && image.naturalWidth === 1), "the decrypted photo renders");
+
+  // A video call rings on every Alice device; one answers, the others stop, and media flows end to end.
+  await bob.getByRole("button", { name: "Video call" }).click();
+  const ringing = pair.getByRole("alertdialog", { name: "Incoming video call from bob" });
+  await ringing.waitFor();
+  await recovered.getByRole("alertdialog", { name: "Incoming video call from bob" }).waitFor();
+  await ringing.getByRole("button", { name: "Accept" }).click();
+  await recovered.getByText("Answered on another device", { exact: true }).waitFor();
+  await Promise.all([bob, pair].map(page => page.locator(".call-elapsed").waitFor()));
+  const playing = page => page.waitForFunction(() => {
+    const video = document.querySelector(".call-remote");
+    return !!video && video.videoWidth > 0 && video.currentTime > 0;
+  });
+  await Promise.all([playing(bob), playing(pair)]);
+  await bob.getByRole("button", { name: "End call" }).click();
+  await pair.getByText("Call ended", { exact: true }).waitFor();
 
   recovered.once("dialog", dialog => dialog.accept());
   await recovered.getByRole("button", { name: "Delete conversation" }).click();

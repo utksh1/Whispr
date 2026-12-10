@@ -38,6 +38,7 @@ export const REQUIRED_GRANTS = [
   ['history_parts', 'SELECT'], ['history_parts', 'INSERT'], ['history_parts', 'DELETE'],
   ['media_objects', 'SELECT'], ['media_objects', 'INSERT'], ['media_objects', 'DELETE'],
   ['media_objects.completed_at', 'UPDATE'], ['media_objects.expires_at', 'UPDATE'],
+  ['call_signals', 'SELECT'], ['call_signals', 'INSERT'], ['call_signals', 'DELETE'],
 ];
 
 function grantCheck([target, privilege]) {

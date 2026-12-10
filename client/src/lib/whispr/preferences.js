@@ -48,10 +48,19 @@ export async function setNotifications(on) {
  * message text is never passed to the operating system's notification centre.
  */
 export function notifyNewMessages(senderNames) {
-  if (!senderNames.length || notificationState() !== "on" || document.visibilityState === "visible") return;
+  if (!senderNames.length) return;
   const unique = [...new Set(senderNames)];
   const body = unique.length === 1 ? `New message from ${unique[0]}` : `New messages from ${unique.length} people`;
-  const options = { body, tag: "whispr-new-message", renotify: true };
+  showAlert({ body, tag: "whispr-new-message", renotify: true });
+}
+
+/** Alerts a backgrounded tab to a ringing call, naming the caller only. */
+export function notifyIncomingCall(callerName) {
+  showAlert({ body: `Incoming call from ${callerName}`, tag: "whispr-call", renotify: true, requireInteraction: true });
+}
+
+function showAlert(options) {
+  if (notificationState() !== "on" || document.visibilityState === "visible") return;
   try {
     const alert = new Notification("Whispr", options);
     alert.onclick = () => { window.focus(); alert.close(); };

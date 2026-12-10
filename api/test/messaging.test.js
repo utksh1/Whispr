@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { io } from 'socket.io-client';
-import { openHistoryPart, sealHistoryPart } from '../../client/src/lib/whispr/envelope.js';
+import { openHistoryPart, openSignal, sealHistoryPart, sealSignal } from '../../client/src/lib/whispr/envelope.js';
 import { exportPrivateJwk } from '../../client/src/lib/whispr/keys.js';
+import { createHmac } from 'node:crypto';
+import { iceConfig } from '../src/calls.js';
 import { MAX_MEDIA_BYTES, sweepMedia } from '../src/media.js';
 import { dispatchPushOnce } from '../src/push.js';
 import { objectStorage } from '../src/storage.js';
@@ -461,6 +463,95 @@ test('media: direct upload of exact size, completion by the uploader only, downl
   const { rows: left } = await h.admin.query('SELECT id FROM whispr_app.media_objects WHERE id = ANY($1::uuid[])', [[id, short.id]]);
   assert.deepEqual(left, []);
   assert.equal((await bob.api.get(`/v1/media/${id}`)).status, 404);
+});
+
+test('call signals: sealed per device, relayed once, own devices reachable, stale and revoked ones dropped', async t => {
+  const ice = iceConfig({ STUN_URLS: 'stun:stun.example.org:3478', TURN_URLS: 'turn:turn.example.org:3478?transport=udp,turns:turn.example.org:5349',
+    TURN_SECRET: 's'.repeat(40) });
+  const h = await startHarness(t, { ice });
+  const [alice, bob] = await pair(h);
+  const alice2 = await secondDevice(h, alice, 'laptop');
+  await alice2.register('pair');
+  await alice.approve(alice2);
+  await alice2.completePairing();
+  const call = randomUUID();
+  const seal = (from, to, payload, extra = {}) => sealSignal({
+    sender: { account: from.accountId, device: from.deviceId, signingPrivateKey: from.signingPrivateKey },
+    recipient: { account: to.accountId, device: to.deviceId, prekeyId: to.currentPrekey.prekeyId, prekey: to.currentPrekey.prekey },
+    call, sentAt: Date.now(), payload, ...extra });
+  const send = async (from, peer, items) => from.api.post('/v1/calls/signals', { recipientAccountId: peer,
+    signals: await Promise.all(items.map(async ([to, payload]) => ({ recipientDeviceId: to.deviceId, envelope: await seal(from, to, payload) }))) });
+
+  const fetchSignals = async device => (await device.api.post('/v1/calls/signals/fetch', {})).body.signals;
+  const ackAll = async device => {
+    const signals = await fetchSignals(device);
+    if (signals.length) await device.api.post('/v1/calls/signals/ack', { upTo: signals.at(-1).seq });
+    return signals;
+  };
+
+  // Alice offers to Bob; Bob opens it end to end, and it stays until he acknowledges it.
+  assert.equal((await send(alice, bob.accountId, [[bob, { kind: 'offer', sdp: 'v=0 test', video: true }]])).status, 202);
+  const fetched = await fetchSignals(bob);
+  assert.equal(fetched.length, 1);
+  const opened = await openSignal({ envelope: fetched[0].envelope, self: { account: bob.accountId, device: bob.deviceId },
+    senderSigningKey: alice.signingKey, prekeys: bob.prekeys });
+  assert.deepEqual(opened.payload, { kind: 'offer', sdp: 'v=0 test', video: true });
+  assert.equal((await fetchSignals(bob)).length, 1, 'not lost if the device fails before acknowledging');
+  assert.equal((await bob.api.post('/v1/calls/signals/ack', { upTo: fetched[0].seq })).body.acknowledged, 1);
+  assert.deepEqual(await fetchSignals(bob), []);
+  assert.equal((await bob.api.post('/v1/calls/signals/ack', { upTo: 'all' })).body.error, 'invalid_ack');
+  assert.equal((await alice.api.post('/v1/calls/signals/ack', { upTo: fetched[0].seq })).body.acknowledged, 0,
+    'a device acknowledges only its own signals');
+
+  // A sender can reach its own other devices (to stop them ringing), but never itself or another account's devices.
+  assert.equal((await send(alice, bob.accountId, [[alice2, { kind: 'handled' }]])).status, 202);
+  assert.equal((await ackAll(alice2)).length, 1);
+  assert.equal((await send(alice, bob.accountId, [[alice, { kind: 'hangup' }]])).body.error, 'invalid_signals');
+  assert.equal((await send(alice, alice.accountId, [[alice2, { kind: 'hangup' }]])).body.error, 'invalid_recipient');
+  const forged = await seal(alice, bob, { kind: 'hangup' });
+  const misaddressed = await alice.api.post('/v1/calls/signals', { recipientAccountId: bob.accountId,
+    signals: [{ recipientDeviceId: alice2.deviceId, envelope: forged }] });
+  assert.equal(misaddressed.body.error, 'signal_header_mismatch');
+  const asBob = await bob.api.post('/v1/calls/signals', { recipientAccountId: alice.accountId,
+    signals: [{ recipientDeviceId: bob.deviceId, envelope: forged }] });
+  assert.equal(asBob.body.error, 'signal_header_mismatch', 'a device cannot relay a signal it did not sign as sender');
+
+  // Signals older than two minutes are never handed out.
+  assert.equal((await send(alice, bob.accountId, [[bob, { kind: 'cancel' }]])).status, 202);
+  await h.admin.query(`UPDATE whispr_app.call_signals SET created_at = now() - interval '3 minutes' WHERE recipient_device_id = $1`,
+    [bob.deviceId]);
+  assert.deepEqual(await fetchSignals(bob), []);
+  await sweepOnce(h.pool);
+  const { rows: [{ n: left }] } = await h.admin.query('SELECT count(*)::int AS n FROM whispr_app.call_signals WHERE recipient_device_id = $1',
+    [bob.deviceId]);
+  assert.equal(left, 0, 'the sweeper drops stale signals');
+
+  // Revocation drops signals to and from the device, and a revoked device cannot be signalled.
+  assert.equal((await send(bob, alice.accountId, [[alice2, { kind: 'offer', sdp: 'v=0', video: false }]])).status, 202);
+  assert.equal((await alice.api.post(`/v1/devices/${alice2.deviceId}/revoke`)).status, 204);
+  const { rows: [{ n: revoked }] } = await h.admin.query('SELECT count(*)::int AS n FROM whispr_app.call_signals WHERE recipient_device_id = $1',
+    [alice2.deviceId]);
+  assert.equal(revoked, 0);
+  assert.equal((await send(bob, alice.accountId, [[alice2, { kind: 'hangup' }]])).body.error, 'device_list_stale');
+
+  // ICE servers: STUN as configured, TURN with an expiring credential coturn can check with the shared secret.
+  const { iceServers, expiresAt } = (await bob.api.get('/v1/calls/ice')).body;
+  assert.deepEqual(iceServers[0], { urls: 'stun:stun.example.org:3478' });
+  const turn = iceServers[1];
+  assert.deepEqual(turn.urls, ['turn:turn.example.org:3478?transport=udp', 'turns:turn.example.org:5349']);
+  assert.match(turn.username, new RegExp(`^${expiresAt}:[0-9a-f]{24}$`));
+  const again = (await bob.api.get('/v1/calls/ice')).body.iceServers[1];
+  assert.equal(again.username.split(':')[1], turn.username.split(':')[1], 'one TURN user per account, so its quota applies');
+  assert.notEqual((await alice.api.get('/v1/calls/ice')).body.iceServers[1].username.split(':')[1], turn.username.split(':')[1]);
+  assert.equal(turn.credential, createHmac('sha1', 's'.repeat(40)).update(turn.username).digest('base64'));
+  assert.ok(expiresAt > Date.now() / 1000 + 3000);
+
+  // One account can send another only a call's worth of signals per minute.
+  let limited = false;
+  for (let i = 0; i < 40 && !limited; i += 1) {
+    limited = (await send(bob, alice.accountId, [[alice, { kind: 'hangup' }]])).body.error === 'rate_limited';
+  }
+  assert.ok(limited);
 });
 
 test('media is refused cleanly when no object storage is configured', async t => {

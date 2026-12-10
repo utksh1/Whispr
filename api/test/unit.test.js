@@ -97,3 +97,15 @@ test('upload URLs sign the exact size and use the public endpoint; storage setti
   assert.throws(() => storageConfig({ ...media, MEDIA_S3_PUBLIC_ENDPOINT: 'http://media.example.com',
     NODE_ENV: 'production' }), /https in production/);
 });
+
+test('ICE settings: optional, validated, and TURN always comes with a strong shared secret', async () => {
+  const { iceConfig } = await import('../src/calls.js');
+  assert.equal(iceConfig({}), null);
+  assert.deepEqual(iceConfig({ STUN_URLS: 'stun:stun.example.org' }), { stun: ['stun:stun.example.org'], turn: [], secret: '', ttl: 3600 });
+  assert.throws(() => iceConfig({ TURN_URLS: 'turn:turn.example.org:3478' }), /TURN_SECRET/);
+  assert.throws(() => iceConfig({ TURN_URLS: 'turn:turn.example.org', TURN_SECRET: 'short' }), /TURN_SECRET/);
+  assert.throws(() => iceConfig({ TURN_SECRET: 'x'.repeat(40) }), /TURN_URLS/);
+  assert.throws(() => iceConfig({ STUN_URLS: 'http://evil.example' }), /STUN_URLS/);
+  assert.throws(() => iceConfig({ TURN_URLS: 'turn:a.example?transport=quic', TURN_SECRET: 'x'.repeat(40) }), /TURN_URLS/);
+  assert.throws(() => iceConfig({ STUN_URLS: 'stun:a.example', TURN_TTL_SECONDS: '60' }), /TURN_TTL_SECONDS/);
+});

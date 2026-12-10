@@ -3,8 +3,16 @@ const route = (name, method, path, auth, handler, limit) =>
   ({ name, method, path: new RegExp('^' + path + '$'), auth, handler, limit });
 
 /** The /v1 route table (Docs/SYSTEM_DESIGN.md §7). */
-export function v1Routes({ profiles, devices, mailbox, push, history, media }) {
+export function v1Routes({ profiles, devices, mailbox, push, history, media, calls }) {
   return [
+    route('calls.ice', 'GET', '/v1/calls/ice', 'active', async ({ session }) => ({ body: calls.iceServers(session) }),
+      { key: 'calls.ice', perMinute: 6 }),
+    route('calls.signal', 'POST', '/v1/calls/signals', 'active',
+      ({ session, body }) => calls.send(session, body), { key: 'calls.signal', perMinute: 120 }),
+    // POST, not GET: reading and acknowledging signals change state, so both need the CSRF/Origin checks.
+    route('calls.fetch', 'POST', '/v1/calls/signals/fetch', 'active', async ({ session }) => ({ body: await calls.fetch(session) })),
+    route('calls.ack', 'POST', '/v1/calls/signals/ack', 'active',
+      async ({ session, body }) => ({ body: await calls.ack(session, body) })),
     route('media.settings', 'GET', '/v1/media', 'session', async () => ({ body: media.settings() })),
     route('media.create', 'POST', '/v1/media', 'active',
       ({ session, body }) => media.create(session, body), { key: 'media', perMinute: 60 }),
