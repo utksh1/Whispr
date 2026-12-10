@@ -1,0 +1,9 @@
+# Uploaded by `vercel deploy` from client/: only what the build needs.
+node_modules
+.next
+.next-test*
+.env*
+!.env.example
+test
+browser-tests
+coverage
