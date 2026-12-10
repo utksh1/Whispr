@@ -1,0 +1,197 @@
+name: API
+
+# No path filters: these jobs are required checks, and a filtered-out required check never reports.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whispr-api-${{ github.ref }}
+  cancel-in-progress: true
+
+# The API tests drive the real browser protocol modules in client/src/lib/whispr,
+# so both packages are installed in every job.
+jobs:
+  unit:
+    name: Unit and protocol tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            client/package-lock.json
+      - run: npm ci
+        working-directory: client
+      - run: npm ci
+        working-directory: api
+      - run: npm test
+        working-directory: api
+
+  postgres:
+    name: PostgreSQL integration, process and load regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            client/package-lock.json
+      - run: npm ci
+        working-directory: client
+      - run: npm ci
+      - name: Process health, migrations, role separation and readiness grants (fresh database)
+        run: npm run test:db
+      - name: Devices, mailbox, pairing, revocation, expiry, sockets and CSRF (fresh database)
+        run: npm run test:integration
+      - name: Load regression (fails on any lost or unacknowledged message)
+        run: scripts/with-test-db.sh node --no-warnings load/run.js --users 40 --messages 5 --offline 3
+
+  container:
+    name: Container image and Compose smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare disposable Compose environment
+        run: |
+          umask 077
+          for key in POSTGRES_PASSWORD DB_MIGRATOR_PASSWORD DB_RUNTIME_PASSWORD; do
+            printf '%s=%s\n' "$key" "$(openssl rand -hex 32)" >> .env
+          done
+      - name: Image starts before migrations, reports not-ready, runs as non-root
+        run: |
+          docker compose build
+          docker compose up -d --wait db
+          docker compose run -d --no-deps --service-ports --name whispr-before-migration api
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/livez && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8080/livez
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/readyz)" = 503
+          test "$(docker exec whispr-before-migration id -u)" != 0
+      - name: Migrations are repeatable; API becomes ready; restart is clean
+        run: |
+          docker compose run --rm migrate
+          docker compose run --rm migrate
+          curl -fsS http://127.0.0.1:8080/readyz
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/v1/me)" = 401
+          docker stop whispr-before-migration
+          test "$(docker inspect -f '{{.State.ExitCode}}' whispr-before-migration)" = 0
+          docker rm whispr-before-migration
+          docker compose up -d --wait api
+          docker compose restart api
+          docker compose up -d --wait api
+          curl -fsS http://127.0.0.1:8080/readyz
+      - name: Tear down
+        if: always()
+        run: |
+          docker rm -f whispr-before-migration 2>/dev/null || true
+          docker compose down -v --remove-orphans
+
+  deploy:
+    name: Reference deployment behind HTTPS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: deploy/compose.yaml
+      COMPOSE_ENV_FILES: deploy/.env
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare disposable environment (Caddy's internal CA serves localhost)
+        run: |
+          deploy/gen-db-certs.sh
+          umask 077
+          {
+            printf '%s\n' API_DOMAIN=localhost WEB_DOMAIN=web.localhost GOOGLE_CLIENT_ID=ci-client GOOGLE_CLIENT_SECRET=ci-secret
+            for key in POSTGRES_PASSWORD DB_MIGRATOR_PASSWORD DB_RUNTIME_PASSWORD; do
+              printf '%s=%s\n' "$key" "$(openssl rand -hex 32)"
+            done
+          } > deploy/.env
+      - name: Stack starts; migrations run over verify-full TLS
+        run: docker compose up -d --build --wait db api caddy
+      - name: Edge - HTTPS, hidden probes, OAuth callback, auth rate limit, redacted logs
+        run: |
+          for i in $(seq 1 20); do
+            docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/caddy-root.crt" && break
+            sleep 1
+          done
+          test -s "$RUNNER_TEMP/caddy-root.crt"
+          get() { curl -sS --cacert "$RUNNER_TEMP/caddy-root.crt" "$@"; }
+          code() { get -o /dev/null -w '%{http_code}' "https://localhost$1"; }
+          test "$(code /livez)" = 404
+          test "$(code /readyz)" = 404
+          test "$(code /v1/me)" = 401
+          get -D - -o /dev/null https://localhost/auth/google |
+            grep -i '^location: https://accounts.google.com/.*redirect_uri=https%3A%2F%2Flocalhost%2Fauth%2Fgoogle%2Fcallback'
+          test "$(code '/auth/google/callback?code=ci-oauth-code&state=ci-oauth-state')" = 400
+          limited=0
+          for i in $(seq 1 35); do
+            if [ "$(code /auth/google)" = 429 ]; then limited=$((limited + 1)); fi
+          done
+          test "$limited" -ge 1
+          test "$(code /auth/session)" = 401
+          docker compose stop api
+          case "$(code '/v1/me?code=ci-down-code&state=ci-down-state')" in 502|503) ;; *) exit 1 ;; esac
+          docker compose up -d --wait api
+          sleep 1
+          docker compose logs caddy > "$RUNNER_TEMP/caddy.log"
+          test -s "$RUNNER_TEMP/caddy.log"
+          if grep -E 'ci-oauth-(code|state)|ci-down-(code|state)|nonce=|code_challenge=' "$RUNNER_TEMP/caddy.log"; then exit 1; fi
+      - name: Database accepts only TLS logins from the application roles
+        run: |
+          set -a; . deploy/.env; set +a
+          psql() { docker run --rm --network whispr_data -v "$PWD/deploy/secrets/db-ca.crt:/ca.crt:ro" \
+            -e PGCONNECT_TIMEOUT=5 postgres:16-bookworm psql -X -tA "$@" -c 'SELECT 1'; }
+          tls='host=db dbname=whispr sslmode=verify-full sslrootcert=/ca.crt'
+          rejected() {
+            local out
+            out="$(psql "$1" 2>&1 || true)"
+            echo "$out"
+            grep -q 'pg_hba.conf rejects connection' <<< "$out"
+          }
+          psql "$tls user=whispr_runtime password=$DB_RUNTIME_PASSWORD"
+          rejected "host=db dbname=whispr sslmode=disable user=whispr_runtime password=$DB_RUNTIME_PASSWORD"
+          rejected "$tls user=postgres password=$POSTGRES_PASSWORD"
+      - name: Backup, destructive change, restore; sessions revoked; API ready again
+        run: |
+          q() { docker compose exec -T -u postgres db psql -X -tA -v ON_ERROR_STOP=1 -d whispr -c "$1"; }
+          q "INSERT INTO whispr_app.accounts (issuer, subject) VALUES ('https://accounts.google.com', 'ci-restore-probe')"
+          q "INSERT INTO whispr_app.sessions (token_hash, account_id, expires_at)
+             SELECT 'ci-restore-probe', id, now() + interval '1 day' FROM whispr_app.accounts WHERE subject = 'ci-restore-probe'"
+          dump="$(deploy/backup.sh "$RUNNER_TEMP/backups")"
+          test -s "$dump"
+          q "DELETE FROM whispr_app.sessions; DELETE FROM whispr_app.accounts"
+          deploy/restore.sh "$dump" --yes
+          test "$(q "SELECT count(*) FROM whispr_app.accounts WHERE subject = 'ci-restore-probe'")" = 1
+          test "$(q "SELECT count(*) FROM whispr_app.sessions WHERE revoked_at IS NULL")" = 0
+          docker compose up -d --wait api
+          test "$(curl -sS --cacert "$RUNNER_TEMP/caddy-root.crt" -o /dev/null -w '%{http_code}' https://localhost/v1/me)" = 401
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans

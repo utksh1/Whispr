@@ -1,4 +1,4 @@
-name: Whispr CI
+name: Web client
 
 on:
   pull_request:
@@ -41,10 +41,7 @@ jobs:
       run:
         working-directory: client
     env:
-      # Build against loopback, never a hosted Supabase project.
-      NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321'
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'ci-placeholder-not-a-real-key'
-      NEXT_PUBLIC_SUPABASE_PROJECT_REF: 'whispr-ci'
+      # The client build needs no backend, database or secrets.
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v6
@@ -57,22 +54,3 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci
       - run: npm run build
-
-  server-tests:
-    name: Server tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: server
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-      - run: npm ci
-      - run: npm test

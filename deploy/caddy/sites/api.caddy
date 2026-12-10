@@ -1,0 +1,49 @@
+{$API_DOMAIN} {
+	import redacted_log
+
+	# Rate-limit key: the client's IPv4 address, or its IPv6 /64 (one host usually owns a whole /64).
+	# Addresses whose /64 cannot be read from the canonical text form fall back to the full address.
+	map {remote_host} {rate_key} {
+		~^([0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4}): "${1}::/64"
+		~^([0-9a-f]{1,4}:[0-9a-f]{1,4}:[0-9a-f]{1,4})::            "${1}:0::/64"
+		~^([0-9a-f]{1,4}:[0-9a-f]{1,4})::                          "${1}:0:0::/64"
+		default                                                     {remote_host}
+	}
+
+	# Per-IP limits in front of the API's per-account limits (api/src/rate-limit.js).
+	rate_limit {
+		zone auth {
+			# Sign-in starts and callbacks only; /auth/session runs on every page load.
+			match {
+				path /auth/google /auth/google/callback
+			}
+			key {rate_key}
+			events 30
+			window 1m
+		}
+		zone api {
+			key {rate_key}
+			events 1200
+			window 1m
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	# Health probes are for the orchestrator, not the internet.
+	@probes path /livez /readyz
+	respond @probes 404
+
+	# One upstream handles HTTPS and the Socket.IO WebSocket upgrade (/socket.io/*).
+	reverse_proxy api:8080 {
+		# Keep established WebSockets across a Caddy config reload instead of dropping them all at once.
+		stream_close_delay 5m
+		health_uri /readyz
+		health_interval 10s
+	}
+}

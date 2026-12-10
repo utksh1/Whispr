@@ -1,0 +1,43 @@
+{
+	# The admin API stays inside the container.
+	admin localhost:2019
+	order rate_limit before reverse_proxy
+	# Error logs (e.g. "upstream unavailable") also carry the request: filter them like access logs.
+	log default {
+		output stdout
+		format filter {
+			wrap json
+			request>headers delete
+			request>uri query {
+				delete code
+				delete state
+				delete iss
+			}
+			request>remote_ip ip_mask 16 32
+			request>client_ip ip_mask 16 32
+		}
+	}
+}
+
+# Access logs: drop request headers and the sign-in redirect (state, nonce and PKCE challenge),
+# strip OAuth codes from query strings and truncate client IPs. Caddy also redacts cookies.
+(redacted_log) {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>headers delete
+			request>uri query {
+				delete code
+				delete state
+				delete iss
+			}
+			request>remote_ip ip_mask 16 32
+			request>client_ip ip_mask 16 32
+			resp_headers>Location delete
+		}
+	}
+}
+
+# CADDY_SITES selects which site files load: `api.caddy` (web on Vercel) or `*.caddy` (web here).
+import /etc/caddy/sites/{$CADDY_SITES}
