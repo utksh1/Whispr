@@ -23,7 +23,7 @@ export function CommandsProvider({ baseCommands, children }) {
 
   useEffect(() => {
     function handleKey(event) {
-      if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (event.key?.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey) return;
       event.preventDefault();
       setIsOpen(value => !value);
     }
@@ -77,7 +77,11 @@ function PaletteBody({ commands, onClose }) {
   const selected = Math.min(active, Math.max(results.length - 1, 0));
   const optionId = index => `${listId}-option-${index}`;
 
+  // Only keyboard moves scroll the list; hovering an option must not move it under the pointer.
+  const keyboardMove = useRef(false);
   useEffect(() => {
+    if (!keyboardMove.current) return;
+    keyboardMove.current = false;
     document.getElementById(optionId(selected))?.scrollIntoView({ block: "nearest" });
   });
 
@@ -92,6 +96,7 @@ function PaletteBody({ commands, onClose }) {
     const moves = { ArrowDown: 1, ArrowUp: -1 };
     if (event.key in moves && results.length) {
       event.preventDefault();
+      keyboardMove.current = true;
       setActive((selected + moves[event.key] + results.length) % results.length);
     } else if (event.key === "Enter") {
       event.preventDefault();

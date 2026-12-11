@@ -50,15 +50,20 @@ export function SealDemo() {
   const [failure, setFailure] = useState("");
   const crypto = useRef(null);
   const keyPair = useRef(null);
+  const latestRun = useRef(0);
 
+  // Each run takes a number; only the newest run may show its result, so a slow earlier run never wins.
   const seal = useEffectEvent(async () => {
+    const run = ++latestRun.current;
     try {
       crypto.current ??= await loadCrypto();
       keyPair.current ??= await crypto.current.suite.kem.generateKeyPair();
-      setResult(await roundTrip(crypto.current, keyPair.current, text, isTampered));
+      const next = await roundTrip(crypto.current, keyPair.current, text, isTampered);
+      if (run !== latestRun.current) return;
+      setResult(next);
       setFailure("");
     } catch {
-      setFailure("This browser could not run the demo. It needs Web Crypto, available on https pages and localhost.");
+      if (run === latestRun.current) setFailure("This browser could not run the demo. It needs Web Crypto, available on https pages and localhost.");
     }
   });
 
@@ -85,10 +90,10 @@ export function SealDemo() {
         <p className="seal-cipher mono" aria-label="Sealed message (ciphertext)">{preview || "Sealing…"}</p>
         <p className="seal-meta mono">{result ? `${result.sealedBytes} bytes, padded to hide length` : "…"}</p>
       </Column>
-      <Column step="03" title="On their device" tone={result && !result.opened ? "danger" : "open"}>
+      <Column step="03" title="On their device" tone={result && result.opened === null ? "danger" : "open"}>
         <p className="seal-opened" aria-live="polite">{!result ? "…" : result.opened !== null ? (result.opened || " ")
           : <><Icon name="shield_alert" /> Refused: the ciphertext was altered, so it does not open.</>}</p>
-        <p className="seal-meta mono">{result?.opened !== null ? "Opened with their private key" : "AES-GCM authentication failed"}</p>
+        <p className="seal-meta mono">{!result ? "…" : result.opened !== null ? "Opened with their private key" : "AES-GCM authentication failed"}</p>
       </Column>
     </div>
     <div className="seal-foot">

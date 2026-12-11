@@ -62,8 +62,8 @@ export const Thread = memo(function Thread({ threadKey, messages, onRetry, onLoa
   // Ids that arrived while this thread was open, so only they animate (not a whole thread on switch).
   const [seen, setSeen] = useState(() => ({ key: threadKey, messages, ids: idsOf(messages), fresh: NONE }));
   if (seen.messages !== messages || seen.key !== threadKey) {
-    const fresh = seen.key === threadKey
-      ? new Set(messages.filter(message => message.id && !seen.ids.has(message.id)).map(message => message.id)) : NONE;
+    const arrived = messages.filter(message => message.id && !seen.ids.has(message.id)).map(message => message.id);
+    const fresh = seen.key !== threadKey ? NONE : arrived.length ? new Set([...seen.fresh, ...arrived]) : seen.fresh;
     setSeen({ key: threadKey, messages, ids: idsOf(messages), fresh });
   }
 

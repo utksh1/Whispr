@@ -60,6 +60,7 @@ function AccountMenu({ account, onLogout, align = "end" }) {
   function handleBlur(event) {
     if (!container.current?.contains(event.relatedTarget)) setIsOpen(false);
   }
+  // Focus stays inside when non-focusable panel content (name, labels) is clicked, so the menu stays open.
 
   const initial = [...(profile?.displayName ?? "").trim()][0]?.toUpperCase();
   return <div className={`account-menu is-${align}`} ref={container} onBlur={handleBlur}>
@@ -68,7 +69,7 @@ function AccountMenu({ account, onLogout, align = "end" }) {
       {initial ? <span className="account-initial" aria-hidden="true">{initial}</span> : <Icon name="more" />}
     </button>
     <AnimatePresence>
-      {isOpen && <m.div id={panelId} className="menu account-menu-panel" {...POPOVER}>
+      {isOpen && <m.div id={panelId} className="menu account-menu-panel" tabIndex={-1} {...POPOVER}>
         {profile && <div className="account-menu-who">
           <strong>{profile.displayName}</strong><span>@{profile.handle}</span>
         </div>}

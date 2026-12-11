@@ -10,8 +10,8 @@ function Bone({ className = "", width }) {
   return <span aria-hidden="true" className={`skeleton ${className}`} style={width ? { width } : undefined} />;
 }
 
-function Region({ label, className = "", children }) {
-  return <div role="status" aria-live="polite" aria-busy="true" className={`skeleton-region ${className}`}>
+function Region({ label, className = "", children, view }) {
+  return <div role="status" aria-live="polite" aria-busy="true" className={`skeleton-region ${className}`} data-view={view}>
     <span className="sr-only">{label}</span>
     {children}
   </div>;
@@ -49,7 +49,7 @@ export function ThreadSkeleton() {
 
 /** The whole inbox (conversation list and thread), for the waits before the messenger can render. */
 export function MessengerSkeleton({ label = "Loading your messages" }) {
-  return <Region label={label} className="messenger">
+  return <Region label={label} className="messenger" view="list">
     <div className="inbox-pane" aria-hidden="true">
       <div className="inbox-head"><span className="skeleton-stack">
         <Bone className="skeleton-title" width="150px" /><Bone className="skeleton-line" width="90px" /></span></div>

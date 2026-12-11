@@ -1,6 +1,6 @@
 "use client";
 
-import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
 
 /**
  * Shared motion presets. CSS handles hover, press and simple state changes (see the --dur-* tokens);
@@ -37,12 +37,14 @@ export const RISE = {
   exit: { opacity: 0, y: 12, scale: 0.98, transition: { duration: 0.16, ease: EASE_OUT } },
 };
 
+const loadFeatures = () => import("./motion-features").then(module => module.default);
+
 /**
- * Loads only Motion's DOM animation features (strict: components must use `m.*`, which keeps the bundle small)
- * and honours the operating system's reduced-motion setting everywhere.
+ * Loads Motion's DOM features, including layout animation, after first paint (strict: components must use
+ * `m.*`, which keeps the initial bundle small), and honours the operating system's reduced-motion setting.
  */
 export function MotionProvider({ children }) {
-  return <LazyMotion features={domAnimation} strict>
+  return <LazyMotion features={loadFeatures} strict>
     <MotionConfig reducedMotion="user" transition={SPRING.snappy}>{children}</MotionConfig>
   </LazyMotion>;
 }

@@ -37,13 +37,19 @@ export function SafetyDemo() {
   const [isSwapped, setIsSwapped] = useState(false);
   const [numbers, setNumbers] = useState(null);
   const [failure, setFailure] = useState(false);
+  const latestRun = useRef(0);
 
+  // Only the newest run may show its numbers, so results from replaced keys never flash back.
   const refresh = useEffectEvent(async () => {
+    const run = ++latestRun.current;
     try {
       identities.current ??= await makeIdentities();
-      setNumbers(await compute(identities.current, isSwapped));
+      const next = await compute(identities.current, isSwapped);
+      if (run !== latestRun.current) return;
+      setNumbers(next);
+      setFailure(false);
     } catch {
-      setFailure(true);
+      if (run === latestRun.current) setFailure(true);
     }
   });
 
@@ -55,7 +61,8 @@ export function SafetyDemo() {
     setGeneration(value => value + 1);
   }
 
-  if (failure) return <p className="muted">This browser could not make keys for the demo.</p>;
+  if (failure) return <p className="notice notice-warning" role="status"><Icon name="alert" />This browser could not make keys for the demo.
+    <button type="button" className="btn btn-ghost btn-sm" onClick={newKeys}><Icon name="refresh" />Try again</button></p>;
   const match = numbers && numbers.yours.join() === numbers.theirs.join();
   const status = !numbers ? "Computing…" : match ? "Numbers match: the keys are the ones you expect" : "Numbers differ: a key was swapped";
   return <div className="safety-demo">

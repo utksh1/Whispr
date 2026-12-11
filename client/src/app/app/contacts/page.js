@@ -77,7 +77,7 @@ function Directory() {
     <div className="input-affix directory-input">
       <span aria-hidden="true"><Icon name="search" /></span>
       <input id="contact-search" className="input" type="search" value={query} placeholder="Search by handle" maxLength={32}
-        autoComplete="off" spellCheck={false} autoFocus
+        autoComplete="off" spellCheck={false}
         onChange={event => { setQuery(event.target.value); setState({ status: "idle", results: [] }); }} />
     </div>
     <div role="status" className="directory-results">

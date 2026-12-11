@@ -62,14 +62,24 @@ function DeviceRow({ device, busy, onApprove, onCopyHistory, onRevoke }) {
 
 function RecoveryKey({ backup, onDownload, onHide }) {
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(backup.secret);
+      setCopied(true);
+      setCopyError(false);
+    } catch {
+      setCopyError(true);
+    }
+  }
   return <div className="recovery-key">
     <label className="field" htmlFor="recovery-key">Copy and save this recovery key</label>
     <div className="recovery-key-row">
       <input id="recovery-key" className="input mono" readOnly value={backup.secret} spellCheck={false}
         onFocus={event => event.currentTarget.select()} />
-      <button type="button" className="btn btn-secondary" onClick={() => navigator.clipboard.writeText(backup.secret)
-        .then(() => setCopied(true), () => setCopied(false))}><Icon name={copied ? "check" : "copy"} />{copied ? "Copied" : "Copy key"}</button>
+      <button type="button" className="btn btn-secondary" onClick={copy}><Icon name={copied ? "check" : "copy"} />{copied ? "Copied" : "Copy key"}</button>
     </div>
+    {copyError && <p className="notice notice-warning" role="alert"><Icon name="alert" />Could not copy. Select the key and copy it by hand.</p>}
     <p className="field-hint">Keep the key somewhere separate from the file, such as a password manager.</p>
     <div className="form-actions">
       <button type="button" className="btn btn-primary" onClick={onDownload}><Icon name="download" />Download encrypted file</button>
@@ -156,7 +166,7 @@ export function DeviceSettings({ data, refresh, state }) {
   }
 
   return <div className="settings-stack">
-    <div className="status-slot" aria-live="polite">
+    <div className="status-slot">
       <AnimatePresence>
         {error && <m.p key="error" className="notice notice-danger" role="alert" {...NOTICE}><Icon name="alert" />{error}</m.p>}
         {notice && <m.p key="notice" className="notice notice-success" role="status" {...NOTICE}><Icon name="check" />{notice}</m.p>}
