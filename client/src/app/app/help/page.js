@@ -1,7 +1,8 @@
-"use client";
-
 import Link from "next/link";
-import { WorkspaceFrame } from "@/components/ui/WorkspaceFrame";
+import { Icon } from "@/components/ui/Icon";
+import { PageHeader, PageSection } from "@/components/ui/Page";
+
+export const metadata = { title: "Help" };
 
 const FAQS = [
   { q: "How do I start a conversation?", a: "Set up this browser, open Contacts and search for the other person’s handle. Choose Message to open the conversation." },
@@ -14,15 +15,38 @@ const FAQS = [
   { q: "Is Whispr ready for sensitive conversations?", a: "No. Whispr is under active development. Its messaging protocol has not been independently reviewed." },
 ];
 
+const SHORTCUTS = [
+  { keys: ["⌘", "K"], alt: "Ctrl K", label: "Search pages, contacts and actions" },
+  { keys: ["Enter"], label: "Send a message" },
+  { keys: ["Shift", "Enter"], label: "New line in a message" },
+  { keys: ["Esc"], label: "Close a dialog or menu" },
+];
+
 export default function HelpPage() {
-  return <WorkspaceFrame>
-    <p className="workspace-kicker">YOUR SPACE / HELP</p>
-    <h1>Good to know.</h1>
-    <p className="workspace-lede">How conversations, keys and devices work in Whispr today.</p>
-    <div className="faq-list">{FAQS.map((faq, index) => <details key={faq.q}>
-      <summary><span className="faq-number">{String(index + 1).padStart(2, "0")}</span><span>{faq.q}</span><span className="faq-plus" aria-hidden="true">+</span></summary>
-      <p>{faq.a}</p>
-    </details>)}</div>
-    <p className="workspace-note">Manage devices and recovery in <Link href="/app/security">Security ↗</Link></p>
-  </WorkspaceFrame>;
+  return <>
+    <PageHeader eyebrow="Help" title="Good to" accent="know."
+      lede="How conversations, keys and devices work in Whispr today, including what it does not do yet." />
+
+    <PageSection id="faq-heading" title="Questions">
+      <div className="faq-list">{FAQS.map((faq, index) => <details key={faq.q} className="faq">
+        <summary>
+          <span className="faq-number mono" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+          <span className="faq-question">{faq.q}</span>
+          <span className="faq-toggle" aria-hidden="true"><Icon name="chevron_right" /></span>
+        </summary>
+        <p>{faq.a}</p>
+      </details>)}</div>
+    </PageSection>
+
+    <PageSection id="shortcuts-heading" title="Keyboard shortcuts">
+      <ul className="row-list shortcut-list">{SHORTCUTS.map(item => <li key={item.label} className="row">
+        <span className="row-main">{item.label}</span>
+        <span className="shortcut-keys">{item.keys.map(key => <kbd key={key}>{key}</kbd>)}
+          {item.alt && <span className="muted"> or {item.alt}</span>}</span>
+      </li>)}</ul>
+    </PageSection>
+
+    <p className="muted help-footer">Manage devices and recovery in <Link className="text-link" href="/app/security">Security</Link>.
+      Found a problem? <a className="text-link" href="https://github.com/utksh1/Whispr/issues" rel="noreferrer" target="_blank">Open an issue on GitHub</a>.</p>
+  </>;
 }

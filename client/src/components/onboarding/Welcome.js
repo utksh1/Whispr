@@ -10,7 +10,7 @@ import { createRecovery, downloadRecovery } from "@/lib/whispr/recovery";
 import { SetupSteps } from "./SetupSteps";
 
 const PRINCIPLES = [
-  { icon: "security", title: "Locked before it leaves", text: "Messages, photos and calls are encrypted in this browser. The server passes on ciphertext it cannot read." },
+  { icon: "lock", title: "Locked before it leaves", text: "Messages, photos and calls are encrypted in this browser. The server passes on ciphertext it cannot read." },
   { icon: "devices", title: "Your history lives with you", text: "Conversations are kept on your devices. The server deletes each message once your devices have it." },
   { icon: "verified", title: "Check who you’re talking to", text: "Compare safety numbers with a contact once, and Whispr warns you if their keys ever change." },
 ];
@@ -23,8 +23,8 @@ const ALERT_TEXT = {
 
 function Step({ done, title, children }) {
   return <li className={`welcome-step${done ? " is-done" : ""}`}>
-    <span className="welcome-step-mark" aria-hidden="true">{done ? "✓" : ""}</span>
-    <div><h3>{title}{done && <span className="sr-only"> (done)</span>}</h3>{children}</div>
+    <span className="welcome-step-mark" aria-hidden="true">{done && <Icon name="check" />}</span>
+    <div className="welcome-step-body"><h3>{title}{done && <span className="sr-only"> (done)</span>}</h3>{children}</div>
   </li>;
 }
 
@@ -61,17 +61,18 @@ function RecoveryStep({ account, state, saved, onSaved }) {
   return <Step done={saved} title="Save your recovery file">
     <p>This browser holds the only copy of your account’s identity key. If you lose it, a recovery file and its key
       restore your identity on a new device. Keep the key somewhere separate from the file, like a password manager.</p>
-    {!backup && !saved && <button type="button" className="welcome-action" onClick={create}>Create recovery file</button>}
-    {backup && !saved && <div className="welcome-recovery">
-      <label htmlFor="welcome-recovery-key">Recovery key</label>
-      <div className="welcome-recovery-row">
-        <input id="welcome-recovery-key" className="whispr-secret" readOnly value={backup.secret} spellCheck={false} />
-        <button type="button" className="welcome-action" onClick={copy}>{copied ? "Copied" : "Copy key"}</button>
+    {!backup && !saved && <button type="button" className="btn btn-secondary" onClick={create}><Icon name="key" />Create recovery file</button>}
+    {backup && !saved && <div className="recovery-key">
+      <label className="field" htmlFor="welcome-recovery-key">Recovery key</label>
+      <div className="recovery-key-row">
+        <input id="welcome-recovery-key" className="input mono" readOnly value={backup.secret} spellCheck={false}
+          onFocus={event => event.currentTarget.select()} />
+        <button type="button" className="btn btn-secondary" onClick={copy}><Icon name={copied ? "check" : "copy"} />{copied ? "Copied" : "Copy key"}</button>
       </div>
-      <button type="button" className="welcome-action is-primary" onClick={save}>Download recovery file</button>
+      <div className="form-actions"><button type="button" className="btn btn-primary" onClick={save}><Icon name="download" />Download recovery file</button></div>
     </div>}
-    {saved && <p className="welcome-note">Saved. You can make a new one any time in Security.</p>}
-    {error && <p role="alert" className="auth-error">{error}</p>}
+    {saved && <p className="muted">Saved. You can make a new one any time in Security.</p>}
+    {error && <p role="alert" className="notice notice-danger"><Icon name="alert" />{error}</p>}
   </Step>;
 }
 
@@ -88,8 +89,8 @@ function AlertsStep() {
   }
   return <Step done={alerts === "on"} title="Know when a message arrives">
     <p>{ALERT_TEXT[alerts] ?? "Get an alert when a message or call comes in while Whispr is in the background."}</p>
-    {alerts === "off" && <button type="button" className="welcome-action" disabled={busy} onClick={enable}>
-      {busy ? "Asking the browser…" : "Turn on alerts"}</button>}
+    {alerts === "off" && <button type="button" className="btn btn-secondary" disabled={busy} onClick={enable}>
+      <Icon name="bell" />{busy ? "Asking the browser…" : "Turn on alerts"}</button>}
   </Step>;
 }
 
@@ -105,17 +106,18 @@ export function Welcome({ data, state, mode, onDone }) {
     return () => { active = false; };
   }, [state.vault]);
 
+  const lede = newIdentity ? "A few things work differently here. They are what keep your conversations yours."
+    : mode === "pair" ? "This browser is paired. Messages from now on arrive here too, and any history copy from your other device appears on the next sync."
+      : "Your identity is restored on this browser. Conversations from your old devices stay on those devices; new ones arrive here.";
+
   return <section className="welcome" aria-labelledby="welcome-title">
-    {newIdentity ? <SetupSteps current={3} /> : <p className="workspace-kicker">THIS BROWSER IS READY</p>}
-    <h1 id="welcome-title" className="welcome-title">{newIdentity ? `Welcome to Whispr, ${name}.` : `You’re all set, ${name}.`}</h1>
-    <p className="workspace-lede">{newIdentity
-      ? "A few things work differently here. They are what keep your conversations yours."
-      : mode === "pair" ? "This browser is paired. Messages from now on arrive here too, and any history copy from your other device appears on the next sync."
-        : "Your identity is restored on this browser. Conversations from your old devices stay on those devices; new ones arrive here."}</p>
+    {newIdentity ? <SetupSteps current={3} /> : <p className="eyebrow"><span className="eyebrow-dot" aria-hidden="true" />This browser is ready</p>}
+    <h1 id="welcome-title" className="setup-title">{newIdentity ? `Welcome to Whispr, ${name}.` : `You’re all set, ${name}.`}</h1>
+    <p className="lede">{lede}</p>
 
     {newIdentity && <ul className="welcome-principles">
       {PRINCIPLES.map(item => <li key={item.title}>
-        <span className="welcome-icon" aria-hidden="true"><Icon name={item.icon} /></span>
+        <span className="feature-icon" aria-hidden="true"><Icon name={item.icon} /></span>
         <h2>{item.title}</h2><p>{item.text}</p>
       </li>)}
     </ul>}
@@ -129,12 +131,12 @@ export function Welcome({ data, state, mode, onDone }) {
       </Step>}
     </ol>
 
-    <div className="welcome-actions">
-      <button type="button" className="auth-submit welcome-start" onClick={() => onDone()}>Start messaging <span aria-hidden="true">→</span></button>
-      {newIdentity && <Link className="workspace-link" href="/app/contacts" onClick={() => onDone({ navigate: true })}>
-        Find someone to talk to ↗</Link>}
+    <div className="form-actions welcome-actions">
+      <button type="button" className="btn btn-primary btn-lg" onClick={() => onDone()}>Start messaging<Icon name="arrow_right" className="btn-arrow" /></button>
+      {newIdentity && <Link className="btn btn-ghost btn-lg" href="/app/contacts" onClick={() => onDone({ navigate: true })}>
+        Find someone to talk to</Link>}
     </div>
-    {newIdentity && !recoverySaved && <p className="welcome-note">You can save a recovery file later from Security.</p>}
+    {newIdentity && !recoverySaved && <p className="muted welcome-later">You can save a recovery file later from Security.</p>}
   </section>;
 }
 

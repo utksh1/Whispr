@@ -5,11 +5,24 @@ import { useEffect, useState } from "react";
 import { Avatar } from "@/components/messenger/Avatar";
 import { AccountShell } from "@/components/ui/AccountShell";
 import { RequireActiveDevice } from "@/components/ui/DeviceGate";
+import { Icon } from "@/components/ui/Icon";
+import { EmptyState, PageHeader, PageSection } from "@/components/ui/Page";
 import { ListSkeleton } from "@/components/ui/Skeleton";
 import { apiRequest } from "@/lib/whispr/api";
 
 const SEARCH_DELAY_MS = 250;
 const HANDLE_QUERY = /^[a-z0-9_-]{1,32}$/;
+
+function PersonRow({ person, children }) {
+  return <li className="row person-row">
+    <Avatar name={person.displayName} />
+    <div className="row-main">
+      <p className="row-title">{person.displayName}</p>
+      <p className="muted mono">@{person.handle}</p>
+    </div>
+    {children}
+  </li>;
+}
 
 function SavedContacts({ vault }) {
   const [contacts, setContacts] = useState(null);
@@ -22,15 +35,23 @@ function SavedContacts({ vault }) {
     return () => { cancelled = true; };
   }, [vault]);
 
-  if (error) return <p role="alert" className="auth-error">{error}</p>;
+  if (error) return <p role="alert" className="notice notice-danger"><Icon name="alert" />{error}</p>;
   if (!contacts) return <ListSkeleton label="Loading saved contacts" />;
-  if (!contacts.length) return <p className="section-empty">People you message are saved here, on this browser.</p>;
-  return <ul className="contact-list">{contacts.map(contact => <li key={contact.accountId} className="contact-row">
-    <Avatar name={contact.displayName} />
-    <span className="contact-name"><strong>{contact.displayName}</strong><span>@{contact.handle}</span></span>
-    <span className={`trust-badge${contact.verified ? " is-verified" : ""}`}>{contact.verified ? "Verified" : "Not verified"}</span>
-    <Link className="contact-open" href={"/app?peer=" + contact.accountId}>Open chat<span className="sr-only"> with {contact.displayName}</span></Link>
-  </li>)}</ul>;
+  if (!contacts.length) return <p className="muted">People you message are saved here, on this browser.</p>;
+  return <ul className="row-list">{contacts.map(contact => <PersonRow key={contact.accountId} person={contact}>
+    <span className={`chip${contact.verified ? " chip-success" : ""}`}>
+      {contact.verified && <Icon name="verified" />}{contact.verified ? "Verified" : "Not verified"}</span>
+    <Link className="btn btn-secondary btn-sm" href={"/app?peer=" + contact.accountId}>
+      Open chat<span className="sr-only"> with {contact.displayName}</span></Link>
+  </PersonRow>)}</ul>;
+}
+
+function directoryMessage(term, valid, state) {
+  if (!term) return "Enter the start of a handle, for example “sam”.";
+  if (!valid) return "Handles only contain letters, numbers, underscores and hyphens.";
+  if (state.status === "idle") return "Searching…";
+  if (state.status === "error") return "Could not search the directory. Check your connection.";
+  return state.results.length ? "" : `No accounts start with “${term}”.`;
 }
 
 function Directory() {
@@ -50,41 +71,36 @@ function Directory() {
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [term, valid]);
 
-  const message = !term ? "Enter the start of a handle, for example “sam”."
-    : !valid ? "Handles only contain letters, numbers, underscores and hyphens."
-    : state.status === "idle" ? "Searching…"
-    : state.status === "error" ? "Could not search the directory. Check your connection."
-    : !state.results.length ? `No accounts start with “${term}”.` : "";
-
-  return <div className="directory-search">
-    <label htmlFor="contact-search">Search by handle</label>
-    <input id="contact-search" type="search" value={query} placeholder="Enter a handle" maxLength={32}
-      autoComplete="off" spellCheck={false}
-      onChange={event => { setQuery(event.target.value); setState({ status: "idle", results: [] }); }} />
+  const message = directoryMessage(term, valid, state);
+  return <div className="directory">
+    <label className="sr-only" htmlFor="contact-search">Search by handle</label>
+    <div className="input-affix directory-input">
+      <span aria-hidden="true"><Icon name="search" /></span>
+      <input id="contact-search" className="input" type="search" value={query} placeholder="Search by handle" maxLength={32}
+        autoComplete="off" spellCheck={false} autoFocus
+        onChange={event => { setQuery(event.target.value); setState({ status: "idle", results: [] }); }} />
+    </div>
     <div role="status" className="directory-results">
-      {message ? <p>{message}</p> : <ul className="contact-list">{state.results.map(person => <li key={person.accountId} className="contact-row">
-        <Avatar name={person.displayName} />
-        <span className="contact-name"><strong>{person.displayName}</strong><span>@{person.handle}</span></span>
-        <Link className="contact-open" href={"/app?peer=" + person.accountId}>Message <span className="sr-only">{person.displayName}</span></Link>
-      </li>)}</ul>}
+      {message ? <p className="muted">{message}</p> : <ul className="row-list">{state.results.map(person => <PersonRow key={person.accountId} person={person}>
+        <Link className="btn btn-primary btn-sm" href={"/app?peer=" + person.accountId}>
+          <Icon name="chat" />Message <span className="sr-only">{person.displayName}</span></Link>
+      </PersonRow>)}</ul>}
     </div>
   </div>;
 }
 
 export default function ContactsPage() {
   return <AccountShell>{(data, refresh) => <>
-    <p className="workspace-kicker">YOUR SPACE / CONTACTS</p>
-    <h1>Find your people.</h1>
-    <p className="workspace-lede">Search the directory by handle, or reopen a conversation with someone you have already saved.</p>
+    <PageHeader eyebrow="Contacts" title="Find your" accent="people."
+      lede="Search the directory by handle, or reopen a conversation with someone already saved on this browser." />
     <RequireActiveDevice data={data} refresh={refresh}>{state => <>
-      <section className="page-section" aria-labelledby="directory-heading">
-        <h2 id="directory-heading">Directory</h2>
+      <PageSection id="directory-heading" title="Directory"
+        description="Search matches the start of a handle. Email addresses are never searchable.">
         <Directory />
-      </section>
-      <section className="page-section" aria-labelledby="saved-heading">
-        <h2 id="saved-heading">Saved on this browser</h2>
+      </PageSection>
+      <PageSection id="saved-heading" title="Saved on this browser">
         <SavedContacts vault={state.vault} />
-      </section>
+      </PageSection>
     </>}</RequireActiveDevice>
   </>}</AccountShell>;
 }

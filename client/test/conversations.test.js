@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  dayLabel, filterConversations, groupByDay, latestIncomingAt, listTime, summarizeConversations, unreadCount, utf8Length,
+  dayLabel, filterConversations, groupByDay, latestIncomingAt, listTime, markRuns, summarizeConversations, unreadCount, utf8Length,
 } from "../src/lib/whispr/conversations.js";
 
 const local = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime() / 1000;
@@ -99,4 +99,23 @@ test("utf8Length counts encoded bytes, not characters", () => {
   expect(utf8Length("abc")).toBe(3);
   expect(utf8Length("é")).toBe(2);
   expect(utf8Length("🙂")).toBe(4);
+});
+
+describe("markRuns", () => {
+  const at = minutes => NOW + minutes * 60;
+  const shape = runs => runs.map(({ message, first, last }) => `${message.id}:${first ? "F" : "-"}${last ? "L" : "-"}`);
+
+  test("joins consecutive messages from one side within five minutes", () => {
+    const thread = [msg("a", BOB, "in", at(0)), msg("b", BOB, "in", at(2)), msg("c", BOB, "in", at(6))];
+    expect(shape(markRuns(thread))).toEqual(["a:F-", "b:--", "c:-L"]);
+  });
+
+  test("starts a new run when the side changes or the gap is longer than five minutes", () => {
+    const thread = [msg("a", BOB, "in", at(0)), msg("b", BOB, "out", at(1)), msg("c", BOB, "out", at(9))];
+    expect(shape(markRuns(thread))).toEqual(["a:FL", "b:FL", "c:FL"]);
+  });
+
+  test("handles an empty thread", () => {
+    expect(markRuns([])).toEqual([]);
+  });
 });

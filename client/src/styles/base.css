@@ -1,0 +1,103 @@
+/* Document defaults, type helpers and accessibility foundations. Tokens: tokens.css. */
+
+html {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+  interpolate-size: allow-keywords;
+}
+
+body {
+  min-height: 100dvh;
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  font-feature-settings: "ss01", "cv11";
+}
+
+::selection { background: color-mix(in oklab, var(--accent) 70%, transparent); color: var(--accent-fg); }
+
+button, a, summary, label { -webkit-tap-highlight-color: transparent; }
+button:not(:disabled), summary, [role="button"] { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+a { color: inherit; text-decoration: none; }
+
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+:focus:not(:focus-visible) { outline: none; }
+
+/* Icons are 1em squares, so their size follows the surrounding font-size. */
+.icon { display: inline-block; flex: none; width: 1em; height: 1em; vertical-align: -0.125em; }
+.btn .icon { font-size: 16px; }
+
+/* ---- Type helpers ---- */
+.eyebrow {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  color: var(--fg-muted); font-size: var(--text-2xs); font-weight: 600;
+  letter-spacing: var(--tracking-caps); text-transform: uppercase;
+}
+.eyebrow-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+.serif { font-family: var(--font-serif); font-weight: 400; font-style: italic; letter-spacing: -0.02em; }
+.mono { font-family: var(--font-mono); font-feature-settings: "zero"; }
+.lede { max-width: 56ch; color: var(--fg-muted); font-size: var(--text-md); line-height: var(--leading-body); }
+.muted { color: var(--fg-muted); }
+.tabular { font-variant-numeric: tabular-nums; }
+
+.text-link {
+  color: var(--brand); font-weight: 600;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  transition: text-decoration-color var(--dur-fast) var(--ease-out);
+}
+.text-link:hover { text-decoration-color: currentColor; }
+
+/* ---- Brand mark: the italic "w" in a speech-bubble square with one tail corner. ---- */
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); font-weight: 650; font-size: 20px; letter-spacing: -0.06em; }
+.brand-mark {
+  display: grid; place-items: center; flex: none; width: 30px; height: 30px;
+  border-radius: 10px 10px 10px var(--radius-tail);
+  background: var(--ink); color: var(--accent); box-shadow: inset 0 0 0 1px var(--ink-line);
+  font-family: var(--font-serif); font-style: italic; font-size: 22px; line-height: 1; letter-spacing: 0;
+  padding-bottom: 3px;
+}
+.brand-dot { color: var(--success); margin-left: -8px; }
+
+/* ---- Accessibility ---- */
+.skip-link {
+  position: fixed; left: 12px; top: -60px; z-index: var(--z-skip);
+  padding: 10px 14px; border-radius: var(--radius-sm);
+  background: var(--surface-inverse); color: var(--fg-inverse); font-size: var(--text-sm); font-weight: 600;
+  transition: top var(--dur-fast) var(--ease-out);
+}
+.skip-link:focus { top: 12px; }
+
+/* Paper grain for atmospheric surfaces (landing, sign-in). Static SVG noise, never animated. */
+.grain { position: relative; isolation: isolate; }
+.grain::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Thin, quiet scrollbars inside panes. */
+.scroll-pane { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+
+/* ---- Route changes: a short crossfade via React's <ViewTransition> (browsers without support just swap). ---- */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-base); animation-timing-function: var(--ease-out); }
+::view-transition-old(.page-fade) { animation: vt-out 140ms var(--ease-out) both; }
+::view-transition-new(.page-fade) { animation: vt-in 260ms var(--ease-out) both; }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(6px); } }
+
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* Reduced motion: keep state changes, drop movement. Content never depends on an animation finishing. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

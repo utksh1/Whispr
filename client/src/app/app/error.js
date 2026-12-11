@@ -1,18 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import { Icon } from "@/components/ui/Icon";
+import { EmptyState } from "@/components/ui/Page";
 
 /** Route error boundary for the signed-in app. Local keys and history are not touched by a render error. */
 export default function AppError({ unstable_retry }) {
-  return <main className="auth-page"><div className="auth-shell status-shell">
-    <div className="status-card" role="alert">
-      <p className="workspace-kicker">SOMETHING WENT WRONG</p>
-      <h1>Whispr hit an unexpected error.</h1>
+  return <div className="stage">
+    <EmptyState level={1} icon="alert" tone="danger" role="alert" title="Whispr hit an unexpected error."
+      action={<>
+        <button type="button" className="btn btn-primary" onClick={() => unstable_retry()}><Icon name="refresh" />Try again</button>
+        <Link className="btn btn-ghost" href="/app/help">Help</Link>
+      </>}>
       <p>Your keys and saved messages stay on this browser. Try again, or reload the page.</p>
-      <div className="status-actions">
-        <button type="button" className="auth-submit" onClick={() => unstable_retry()}>Try again <span aria-hidden="true">↻</span></button>
-        <Link className="workspace-link" href="/app/help">Help</Link>
-      </div>
-    </div>
-  </div></main>;
+    </EmptyState>
+  </div>;
 }

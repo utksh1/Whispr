@@ -1,0 +1,185 @@
+/*
+ * Whispr design tokens. Every colour, size, radius, shadow and timing in the UI comes from here.
+ * Components use the semantic names (--bg, --fg, --brand…), never raw values, so the dark theme is
+ * one block of overrides. Theme: `data-theme` on <html> ("light" | "dark").
+ */
+
+:root {
+  /* ---- Palette (raw; referenced only by the semantic tokens below) ---- */
+  --forest-900: #12201a;
+  --forest-700: #1f4a3a;
+  --forest-600: #2a5e4a;
+  --forest-100: #dcebcb;
+  --pollen-400: #c8e27a;
+  --pollen-900: #2c3b0f;
+  --paper-50: #fbfaf7;
+  --paper-100: #f4f3ee;
+  --paper-200: #ecebe4;
+
+  /* ---- Typography ---- */
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: var(--font-instrument), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: clamp(1.75rem, 1.2rem + 1.6vw, 2.5rem);
+  --text-3xl: clamp(2.25rem, 1.4rem + 2.8vw, 3.5rem);
+  --text-display: clamp(2.75rem, 1.4rem + 4.6vw, 5.5rem);
+  --leading-tight: 1.04;
+  --leading-snug: 1.3;
+  --leading-body: 1.6;
+  --tracking-tight: -0.03em;
+  --tracking-display: -0.045em;
+  --tracking-caps: 0.14em;
+
+  /* ---- Space (4px base) ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --gutter: clamp(16px, 4vw, 40px);
+
+  /* ---- Radii. The small "tail" corner echoes a speech bubble: Whispr's one recurring shape motif. ---- */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+  --radius-tail: 4px;
+
+  /* ---- Motion. Durations scale with the size of the change; springs live in lib/ui/motion.js. ---- */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-press: 120ms;
+  --dur-fast: 160ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+  --dur-reveal: 560ms;
+
+  /* ---- Layout ---- */
+  --rail-w: 76px;
+  --header-h: 56px;
+  --bottom-nav-h: 62px;
+  --content-w: 760px;
+  --page-w: 1200px;
+  --z-nav: 50;
+  --z-popover: 80;
+  --z-call: 120;
+  --z-dialog: 150;
+  --z-skip: 200;
+
+  /* Call surfaces stay dark in both themes, like a phone's call screen. */
+  --call-surface: var(--forest-900);
+  --call-fg: #eef3ea;
+}
+
+/* "Ink": Whispr's deep-forest surface (brand mark, sign-in story, ciphertext, CTA). Dark in both themes,
+   lifted a little in dark mode so it still reads as a surface; the lime accent sits on it in both. */
+:root { --ink: var(--forest-900); --ink-fg: #eef3ea; --ink-line: transparent; }
+:root[data-theme="dark"] { --ink: #18291f; --ink-line: #2a3f33; }
+
+/* ---- Light theme (default) ---- */
+:root {
+  --bg: var(--paper-100);
+  --bg-sunken: var(--paper-200);
+  --surface: #ffffff;
+  --surface-raised: var(--paper-50);
+  --surface-hover: #efeee7;
+  --surface-inverse: var(--forest-900);
+  --fg: #14241d;
+  --fg-muted: #55645b;
+  --fg-subtle: #5d6a62;
+  --fg-inverse: #eef3ea;
+  --line: #e2e0d7;
+  --line-strong: #c9c8bc;
+  --brand: var(--forest-700);
+  --brand-hover: var(--forest-600);
+  --brand-fg: #f2f6ec;
+  --brand-soft: #e3eedb;
+  --brand-soft-fg: #24523f;
+  --accent: var(--pollen-400);
+  --accent-fg: var(--pollen-900);
+  --focus: #3f7f4f;
+  --success: #2a7445;
+  --success-soft: #e3f1e5;
+  --warning: #82540c;
+  --warning-soft: #fbf1dc;
+  --danger: #a3324a;
+  --danger-hover: #8a2a3e;
+  --danger-fg: #ffffff;
+  --danger-soft: #fbecec;
+  --bubble-in: #ffffff;
+  --bubble-in-line: #e4e2d9;
+  --bubble-out: var(--forest-100);
+  --bubble-out-fg: #13281e;
+  --scrim: rgb(11 19 16 / 0.42);
+  --grain-opacity: 0.05;
+  --avatar-bg-l: 0.92;
+  --avatar-fg-l: 0.4;
+  --shadow-rgb: 24 48 39;
+  color-scheme: light;
+}
+
+/* ---- Dark theme. lib/ui/theme.js resolves "system" to a concrete data-theme before first paint. ---- */
+:root[data-theme="dark"] {
+  --bg: #0d1411;
+  --bg-sunken: #090e0c;
+  --surface: #141c18;
+  --surface-raised: #18221d;
+  --surface-hover: #1e2924;
+  --surface-inverse: #e9efe5;
+  --fg: #e6ece3;
+  --fg-muted: #a1ada5;
+  --fg-subtle: #87948b;
+  --fg-inverse: #12201a;
+  --line: #243029;
+  --line-strong: #34443b;
+  --brand: #c8e27a;
+  --brand-hover: #d6ec96;
+  --brand-fg: #15240a;
+  --brand-soft: #1f3328;
+  --brand-soft-fg: #bfe0a8;
+  --accent: #c8e27a;
+  --accent-fg: #15240a;
+  --focus: #9fd08a;
+  --success: #8fd19f;
+  --success-soft: #173023;
+  --warning: #e8bf72;
+  --warning-soft: #2f2614;
+  --danger: #f08a9c;
+  --danger-hover: #f5a3b2;
+  --danger-fg: #2a0a11;
+  --danger-soft: #3a1a21;
+  --bubble-in: #18221d;
+  --bubble-in-line: #26332c;
+  --bubble-out: #24432f;
+  --bubble-out-fg: #e6f2de;
+  --scrim: rgb(0 0 0 / 0.6);
+  --grain-opacity: 0.07;
+  --avatar-bg-l: 0.33;
+  --avatar-fg-l: 0.9;
+  --shadow-rgb: 0 0 0;
+  color-scheme: dark;
+}
+
+/* Elevation reads the theme's shadow colour, so it is declared after both themes. */
+:root {
+  --shadow-sm: 0 1px 2px rgb(var(--shadow-rgb) / 0.07);
+  --shadow-md: 0 8px 20px -8px rgb(var(--shadow-rgb) / 0.18), 0 2px 4px rgb(var(--shadow-rgb) / 0.05);
+  --shadow-lg: 0 28px 64px -20px rgb(var(--shadow-rgb) / 0.3), 0 4px 12px rgb(var(--shadow-rgb) / 0.06);
+  --ring: 0 0 0 3px color-mix(in oklab, var(--focus) 35%, transparent);
+}

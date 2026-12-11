@@ -75,6 +75,22 @@ export function groupByDay(messages, now = Date.now() / 1000) {
   return groups;
 }
 
+/** Messages from one side this close together read as one run of bubbles. */
+export const RUN_GAP_SECONDS = 5 * 60;
+
+/**
+ * Marks where each message's run starts and ends, so a run of bubbles can share one tail and one timestamp.
+ * @returns {Array<{ message: object, first: boolean, last: boolean }>}
+ */
+export function markRuns(messages, gapSeconds = RUN_GAP_SECONDS) {
+  const joins = (a, b) => !!a && !!b && a.direction === b.direction && Math.abs(b.sentAt - a.sentAt) <= gapSeconds;
+  return messages.map((message, index) => ({
+    message,
+    first: !joins(messages[index - 1], message),
+    last: !joins(message, messages[index + 1]),
+  }));
+}
+
 /** Compact timestamp for the conversation list: time today, weekday this week, otherwise a date. */
 export function listTime(sentAt, now = Date.now() / 1000) {
   const date = new Date(sentAt * 1000);

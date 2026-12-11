@@ -6,7 +6,7 @@ function toneOf(name) {
   return hash % TONES;
 }
 
-/** Decorative initial badge; the name itself is always rendered as text next to it. */
+/** Decorative initial badge with a stable per-name hue; the name itself is always rendered as text next to it. */
 export function Avatar({ name = "", size = "md" }) {
   const initial = [...name.trim()][0]?.toUpperCase() || "W";
   return <span className={`avatar avatar-${size} avatar-tone-${toneOf(name)}`} aria-hidden="true">{initial}</span>;

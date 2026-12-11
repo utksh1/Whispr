@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { AnimatePresence } from "motion/react";
 import { io } from "socket.io-client";
 import { API_ORIGIN, apiRequest } from "@/lib/whispr/api";
 import { latestIncomingAt, summarizeConversations } from "@/lib/whispr/conversations";
@@ -22,6 +23,9 @@ import { Composer } from "./Composer";
 import { ConversationList } from "./ConversationList";
 import { IdentityPanel } from "./IdentityPanel";
 import { Thread } from "./Thread";
+import { useRegisterCommands } from "@/components/ui/CommandPalette";
+import { useConfirm } from "@/components/ui/Dialog";
+import { Icon } from "@/components/ui/Icon";
 import { ThreadSkeleton } from "@/components/ui/Skeleton";
 import { pollDelay } from "@/lib/whispr/poll-schedule";
 
@@ -68,8 +72,11 @@ async function takeHistory(vault, account, local, keys) {
   }
 }
 
-const KEEPS_METADATA = "This file is sent as it is. Photos and videos in this format can include where and when they " +
-  "were taken. Send it anyway?";
+const KEEPS_METADATA = {
+  title: "Send this file as it is?",
+  body: "Whispr re-encodes most photos to remove hidden details, but not this file. Photos and videos in this format can include where and when they were taken.",
+  confirmLabel: "Send anyway",
+};
 const UPLOAD_ERRORS = {
   media_too_large: "Files can be up to 25 MB.",
   media_empty: "That file is empty.",
@@ -91,9 +98,18 @@ function useBackgroundAlerts() {
 }
 
 function ConnectionBadge({ connection }) {
-  return <span className={`connection-badge is-${connection}`} role="status">
-    <span aria-hidden="true" />{CONNECTION_TEXT[connection]}
+  return <span className={`connection is-${connection}`} role="status">
+    <span className="connection-dot" aria-hidden="true" />{CONNECTION_TEXT[connection]}
   </span>;
+}
+
+/** Conversations become palette commands, so ⌘K can jump to anyone you have talked to, from any page. */
+function useConversationCommands(conversations) {
+  const commands = useMemo(() => conversations.map(item => ({
+    id: "conv:" + item.accountId, label: item.displayName, hint: item.handle ? "@" + item.handle : undefined,
+    icon: "chat", href: "/app?peer=" + item.accountId, group: "Conversations",
+  })), [conversations]);
+  useRegisterCommands("conversations", commands);
 }
 
 export function Messenger({ data, refresh, state }) {
@@ -103,6 +119,7 @@ export function Messenger({ data, refresh, state }) {
   const requested = query.get("peer") || "";
   const peer = UUID.test(requested) && requested !== account ? requested : null;
   const router = useRouter();
+  const confirm = useConfirm();
   const visible = usePageVisible();
   useBackgroundAlerts();
   const seenIncoming = useRef(null);
@@ -337,6 +354,7 @@ export function Messenger({ data, refresh, state }) {
   const archives = useMemo(() => snapshot.archives.flatMap(item => item.conversations.map((archived, index) =>
     ({ ...archived, id: item.id + ":" + index }))), [snapshot.archives]);
   useUnreadTitle(conversations.reduce((total, item) => total + item.unread, 0));
+  useConversationCommands(conversations);
 
   const current = selection?.peer === peer ? selection : null;
   const savedContact = snapshot.contacts.find(contact => contact.accountId === peer);
@@ -397,7 +415,7 @@ export function Messenger({ data, refresh, state }) {
         const prepared = await prepareMedia(sending);
         if (!prepared.bytes.length) throw new Error("media_empty");
         if (prepared.bytes.length > MAX_MEDIA_BYTES) throw new Error("media_too_large");
-        if (prepared.keepsMetadata && !window.confirm(KEEPS_METADATA)) {
+        if (prepared.keepsMetadata && !(await confirm(KEEPS_METADATA))) {
           throw new Error("media_cancelled");
         }
         // The local copy is encrypted by the vault and kept until upload succeeds.
@@ -444,7 +462,9 @@ export function Messenger({ data, refresh, state }) {
   async function handleDelete() {
     const queued = conversation.some(message => message.status === "queued" || message.status === "failed");
     const warning = queued ? " Messages that have not been sent yet will be discarded." : "";
-    if (!window.confirm(`Delete your conversation with ${peerName} from this browser? Other devices keep their copies.${warning}`)) return;
+    const confirmed = await confirm({ title: `Delete your conversation with ${peerName}?`, tone: "danger", confirmLabel: "Delete",
+      body: `This removes it from this browser only. Your other devices keep their copies.${warning}` });
+    if (!confirmed) return;
     try {
       await withAccountLock(account, () => deleteConversation(vault, peer));
       router.replace("/app");
@@ -463,53 +483,73 @@ export function Messenger({ data, refresh, state }) {
     router.replace("/app");
   }
 
+  const verified = current?.contact?.pin.verified && !current.contact.changed;
   return <div className="messenger" data-view={view}>
-    {call && <CallPanel key={call.id} call={call} peerName={callName} peerHandle={callContact?.handle} trust={callTrust}
-      onAccept={options => calls.current?.accept(options)}
-      onDecline={() => calls.current?.decline()} onHangup={() => calls.current?.hangup()}
-      onToggleMute={() => calls.current?.toggleMute()} onToggleCamera={() => calls.current?.toggleCamera()} />}
-    <div className="whispr-inbox-header">
-      <div><h1 ref={node => { focusTarget.current.list = node; }} tabIndex={-1}>Messages</h1><ConnectionBadge connection={connection} /></div>
-      <Link className="workspace-link" href="/app/contacts">Find a contact ↗</Link>
-    </div>
-    {status && <p role="status" className="sync-status">{status} <button type="button" className="workspace-link" onClick={sync}>Sync now</button></p>}
-    <div className="whispr-inbox">
+    <AnimatePresence>
+      {call && <CallPanel key={call.id} call={call} peerName={callName} peerHandle={callContact?.handle} trust={callTrust}
+        onAccept={options => calls.current?.accept(options)}
+        onDecline={() => calls.current?.decline()} onHangup={() => calls.current?.hangup()}
+        onToggleMute={() => calls.current?.toggleMute()} onToggleCamera={() => calls.current?.toggleCamera()} />}
+    </AnimatePresence>
+    <aside className="inbox-pane">
+      <header className="inbox-head">
+        <div className="inbox-title">
+          <h1 ref={node => { focusTarget.current.list = node; }} tabIndex={-1}>Messages</h1>
+          <ConnectionBadge connection={connection} />
+        </div>
+        <Link className="icon-btn inbox-new" href="/app/contacts" aria-label="Find a contact" data-tip="Find a contact">
+          <Icon name="user_plus" /></Link>
+      </header>
+      {status && <p role="status" className="notice notice-warning inbox-status">{status}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={sync}><Icon name="refresh" />Sync now</button></p>}
       <ConversationList conversations={conversations} archives={archives} peer={peer} archiveId={archiveId}
         isLoading={!snapshot.loaded}
         onNavigate={handleNavigate} onOpenArchive={handleOpenArchive} />
-      <section className="whispr-conversation" aria-label={peer ? `Conversation with ${peerName}` : "Conversation"}>
-        {peer && !snapshot.loaded ? <ThreadSkeleton /> : peer ? <>
-          <header className="thread-header">
-            <Link href="/app" className="thread-back" aria-label="Back to conversations">←</Link>
-            <Avatar name={peerName} size="lg" />
-            <div className="thread-title"><h2 ref={node => { focusTarget.current.thread = node; }} tabIndex={-1}>{peerName}</h2>
-              {peerHandle && <p>@{peerHandle}</p>}</div>
-            <button type="button" className="thread-action" disabled={!canCall} onClick={() => startCall(false)}>Voice call</button>
-            <button type="button" className="thread-action" disabled={!canCall} onClick={() => startCall(true)}>Video call</button>
-            {conversation.length > 0 && <button type="button" className="thread-action" aria-label="Delete conversation" onClick={handleDelete}>
-              Delete<span className="thread-action-long"> conversation</span>
-            </button>}
-          </header>
-          {current?.contact && <IdentityPanel key={peer + current.contact.directory.identityKey} self={data.profile}
-            contact={current.contact} onAction={handleIdentity} />}
-          <Thread threadKey={peer} messages={conversation} onRetry={handleRetry} onLoadMedia={loadMedia} emptyTitle={`Say hello to ${peerName}`}
-            emptyText="Messages are encrypted in this browser before they are sent. Compare safety numbers to confirm you are talking to the right person." />
-          <Composer value={draft} onChange={setDraft} onSubmit={handleSend} isBusy={isSending} busyLabel="Saving…"
-            file={file} onFile={mediaEnabled ? setFile : undefined}
-            disabledReason={disabledReason} error={error} />
-        </> : activeArchive ? <>
-          <header className="thread-header">
-            <button type="button" className="thread-back" aria-label="Back to conversations" onClick={() => setArchiveId("")}>←</button>
-            <div className="thread-title"><h2 ref={node => { focusTarget.current.thread = node; }} tabIndex={-1}>{activeArchive.title}</h2>
-              <p>Imported archive · read only</p></div>
-          </header>
-          <Thread threadKey={activeArchive.id} messages={activeArchive.messages} emptyText="This archive is empty." />
-        </> : <div className="thread-empty thread-placeholder">
-          <h2>Open a conversation</h2>
-          <p>Choose a conversation, or find someone by their handle to start a new one.</p>
-          <Link className="workspace-link" href="/app/contacts">Search the directory ↗</Link>
-        </div>}
-      </section>
-    </div>
+    </aside>
+    <section className="thread-pane" aria-label={peer ? `Conversation with ${peerName}` : "Conversation"}>
+      {peer && !snapshot.loaded ? <ThreadSkeleton /> : peer ? <>
+        <header className="thread-header">
+          <Link href="/app" className="icon-btn thread-back" aria-label="Back to conversations"><Icon name="arrow_left" /></Link>
+          <Avatar name={peerName} size="lg" />
+          <div className="thread-title">
+            <h2 ref={node => { focusTarget.current.thread = node; }} tabIndex={-1}>{peerName}</h2>
+            <p>{peerHandle && <span>@{peerHandle}</span>}
+              {verified && <span className="thread-verified"><Icon name="verified" />Verified</span>}</p>
+          </div>
+          <div className="thread-actions">
+            <button type="button" className="icon-btn" disabled={!canCall} onClick={() => startCall(false)}
+              aria-label="Voice call" data-tip="Voice call"><Icon name="phone" /></button>
+            <button type="button" className="icon-btn" disabled={!canCall} onClick={() => startCall(true)}
+              aria-label="Video call" data-tip="Video call"><Icon name="video" /></button>
+            {conversation.length > 0 && <button type="button" className="icon-btn is-danger" aria-label="Delete conversation"
+              data-tip="Delete" onClick={handleDelete}><Icon name="trash" /></button>}
+          </div>
+        </header>
+        {current?.contact && <IdentityPanel key={peer + current.contact.directory.identityKey} self={data.profile}
+          contact={current.contact} onAction={handleIdentity} />}
+        <Thread threadKey={peer} messages={conversation} onRetry={handleRetry} onLoadMedia={loadMedia} emptyTitle={`Say hello to ${peerName}`}
+          emptyText="Messages are encrypted in this browser before they are sent. Compare safety numbers to confirm you are talking to the right person." />
+        <Composer value={draft} onChange={setDraft} onSubmit={handleSend} isBusy={isSending} busyLabel="Saving…"
+          file={file} onFile={mediaEnabled ? setFile : undefined}
+          disabledReason={disabledReason} error={error} />
+      </> : activeArchive ? <>
+        <header className="thread-header">
+          <button type="button" className="icon-btn thread-back" aria-label="Back to conversations" onClick={() => setArchiveId("")}>
+            <Icon name="arrow_left" /></button>
+          <span className="archive-icon is-lg" aria-hidden="true"><Icon name="archive" /></span>
+          <div className="thread-title"><h2 ref={node => { focusTarget.current.thread = node; }} tabIndex={-1}>{activeArchive.title}</h2>
+            <p>Imported archive · read only</p></div>
+        </header>
+        <Thread threadKey={activeArchive.id} messages={activeArchive.messages} emptyText="This archive is empty." />
+      </> : <div className="thread-placeholder">
+        <div className="thread-placeholder-art" aria-hidden="true">
+          <span className="ph-bubble ph-in" /><span className="ph-bubble ph-out" /><span className="ph-bubble ph-in is-short" />
+          <span className="brand-mark ph-mark">w</span>
+        </div>
+        <h2>Open a conversation</h2>
+        <p>Choose a conversation, or find someone by their handle to start a new one. Press <kbd>⌘</kbd><kbd>K</kbd> to jump anywhere.</p>
+        <Link className="btn btn-secondary" href="/app/contacts"><Icon name="search" />Search the directory</Link>
+      </div>}
+    </section>
   </div>;
 }

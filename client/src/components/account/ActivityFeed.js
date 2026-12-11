@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { EmptyState } from "@/components/ui/Page";
 import { ListSkeleton } from "@/components/ui/Skeleton";
 import { apiRequest } from "@/lib/whispr/api";
 import { summarizeConversations } from "@/lib/whispr/conversations";
@@ -14,7 +15,7 @@ async function collect(vault, signal) {
     vault.get("meta", "recovery"),
   ]);
   const conversations = summarizeConversations(messages, contacts, reads);
-  const items = [
+  return [
     ...devices.filter(device => device.status === "pending" && !device.current).map(device => ({
       key: "device:" + device.id, icon: "devices", tone: "attention",
       title: `“${device.label}” is waiting for approval`,
@@ -27,7 +28,7 @@ async function collect(vault, signal) {
       href: "/app?peer=" + item.accountId, action: "Open conversation",
     })),
     ...conversations.filter(item => item.unread > 0).map(item => ({
-      key: "unread:" + item.accountId, icon: "chat_bubble", tone: "info",
+      key: "unread:" + item.accountId, icon: "chat", tone: "info",
       title: `${item.unread} unread from ${item.displayName}`, text: item.last.direction === "in" ? item.last.body : "",
       href: "/app?peer=" + item.accountId, action: "Read",
     })),
@@ -37,7 +38,6 @@ async function collect(vault, signal) {
       href: "/app/security", action: "Create recovery file",
     }]),
   ];
-  return items;
 }
 
 export function ActivityFeed({ vault }) {
@@ -53,20 +53,19 @@ export function ActivityFeed({ vault }) {
   }, [vault, attempt]);
 
   if (state.status === "loading") return <ListSkeleton label="Checking for updates" />;
-  if (state.status === "error") return <div className="workspace-empty"><div><h2>Could not load activity</h2>
+  if (state.status === "error") return <EmptyState icon="alert" tone="danger" role="alert" title="Could not load activity"
+    action={<button type="button" className="btn btn-secondary" onClick={() => setAttempt(value => value + 1)}><Icon name="refresh" />Try again</button>}>
     <p>Check your connection and try again.</p>
-    <button type="button" className="workspace-link" onClick={() => setAttempt(value => value + 1)}>Try again ↗</button>
-  </div></div>;
-  if (!state.items.length) return <div className="workspace-empty">
-    <span className="workspace-empty-mark" aria-hidden="true">✓</span>
-    <div><h2>You’re all caught up</h2><p>New device requests, unread conversations and unsent messages show up here.</p></div>
-  </div>;
-  return <ul className="activity-list">{state.items.map(item => <li key={item.key} className={`activity-item is-${item.tone}`}>
+  </EmptyState>;
+  if (!state.items.length) return <EmptyState icon="check_double" tone="success" title="You’re all caught up">
+    <p>New device requests, unread conversations and unsent messages show up here.</p>
+  </EmptyState>;
+  return <ul className="row-list activity-list">{state.items.map(item => <li key={item.key} className={`row can-wrap activity-item is-${item.tone}`}>
     <span className="activity-icon" aria-hidden="true"><Icon name={item.icon} /></span>
-    <div className="activity-body">
-      <h2>{item.title}</h2>
-      {item.text && <p>{item.text}</p>}
+    <div className="row-main">
+      <h2 className="row-title">{item.title}</h2>
+      {item.text && <p className="activity-text">{item.text}</p>}
     </div>
-    <Link className="workspace-link" href={item.href}>{item.action}</Link>
+    <Link className="btn btn-secondary btn-sm" href={item.href}>{item.action}<Icon name="arrow_right" className="btn-arrow" /></Link>
   </li>)}</ul>;
 }

@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { m } from "motion/react";
+import { Icon } from "@/components/ui/Icon";
+import { RISE } from "@/lib/ui/motion";
 import { Avatar } from "./Avatar";
 
 const OUTCOMES = {
@@ -82,13 +85,16 @@ export function CallPanel({ call, peerName, peerHandle, trust, onAccept, onDecli
   const live = call.phase !== "ended";
   const kind = call.video ? "video" : "voice";
 
-  return <section className={`call-panel${showVideo ? " has-video" : ""}`} role={ringing ? "alertdialog" : "region"}
+  return <m.section className={`call-panel${showVideo ? " has-video" : ""}${ringing ? " is-ringing" : ""}`} {...RISE}
+    role={ringing ? "alertdialog" : "region"}
     aria-label={ringing ? `Incoming ${kind} call from ${peerName}` : `Call with ${peerName}`} aria-live="polite">
     {/* Remote audio plays for voice and video calls alike; the <video> below is muted so it is not heard twice. */}
     <audio ref={remoteAudio} autoPlay />
     {showVideo
       ? <video ref={remoteVideo} className="call-remote" autoPlay playsInline muted aria-label={`${peerName}’s video`} />
-      : <div className="call-identity"><Avatar name={peerName} size="lg" /><h2>{peerName}</h2>
+      : <div className="call-identity">
+        <span className="call-avatar"><Avatar name={peerName} size="xl" /></span>
+        <h2>{peerName}</h2>
         {peerHandle && <p className="call-handle">@{peerHandle}</p>}
         {ringing && trust && <p className={`call-trust is-${trust}`}>{TRUST[trust]}</p>}</div>}
     {localHasVideo && <video ref={localVideo} className="call-self" autoPlay playsInline muted aria-label="Your camera" />}
@@ -97,19 +103,26 @@ export function CallPanel({ call, peerName, peerHandle, trust, onAccept, onDecli
     </p>
     {live && <div className="call-controls">
       {ringing ? <>
-        <button type="button" className="call-button is-accept" disabled={!armed} onClick={() => onAccept({ audioOnly: false })}>
-          Accept</button>
-        {call.video && <button type="button" className="call-button" disabled={!armed} onClick={() => onAccept({ audioOnly: true })}>
-          Answer with audio</button>}
-        <button type="button" className="call-button is-end" disabled={!armed} onClick={onDecline}>Decline</button>
+        <CallButton icon="phone" tone="accept" disabled={!armed} onClick={() => onAccept({ audioOnly: false })}>Accept</CallButton>
+        {call.video && <CallButton icon="mic" disabled={!armed} onClick={() => onAccept({ audioOnly: true })}>Answer with audio</CallButton>}
+        <CallButton icon="phone_off" tone="end" disabled={!armed} onClick={onDecline}>Decline</CallButton>
       </> : <>
-        {call.localStream && <button type="button" className="call-button" aria-pressed={call.muted} onClick={onToggleMute}>
-          {call.muted ? "Unmute" : "Mute"}</button>}
-        {localHasVideo && <button type="button" className="call-button" aria-pressed={call.cameraOff}
-          onClick={onToggleCamera}>{call.cameraOff ? "Camera on" : "Camera off"}</button>}
-        <button type="button" className="call-button is-end" onClick={onHangup}>
-          {call.phase === "connected" || call.phase === "connecting" ? "End call" : "Cancel"}</button>
+        {call.localStream && <CallButton icon={call.muted ? "mic_off" : "mic"} pressed={call.muted} onClick={onToggleMute}>
+          {call.muted ? "Unmute" : "Mute"}</CallButton>}
+        {localHasVideo && <CallButton icon={call.cameraOff ? "video_off" : "video"} pressed={call.cameraOff} onClick={onToggleCamera}>
+          {call.cameraOff ? "Camera on" : "Camera off"}</CallButton>}
+        <CallButton icon="phone_off" tone="end" onClick={onHangup}>
+          {call.phase === "connected" || call.phase === "connecting" ? "End call" : "Cancel"}</CallButton>
       </>}
     </div>}
-  </section>;
+  </m.section>;
+}
+
+/** A round call control with its label beneath; the label is the button's accessible name. */
+function CallButton({ icon, tone, pressed, disabled, onClick, children }) {
+  return <button type="button" className={`call-button${tone ? ` is-${tone}` : ""}`} aria-pressed={pressed}
+    disabled={disabled} onClick={onClick}>
+    <span className="call-button-icon" aria-hidden="true"><Icon name={icon} /></span>
+    <span className="call-button-label">{children}</span>
+  </button>;
 }

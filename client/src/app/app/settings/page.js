@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ProfileForm } from "@/components/account/ProfileForm";
 import { AccountShell } from "@/components/ui/AccountShell";
+import { ThemeControl } from "@/components/ui/AppNavigation";
+import { Icon } from "@/components/ui/Icon";
+import { PageHeader, PageSection } from "@/components/ui/Page";
 import { notificationState, setNotifications } from "@/lib/whispr/preferences";
 import { enablePush, signOutOfBrowser } from "@/lib/whispr/push";
 
@@ -21,8 +24,20 @@ const BACKGROUND_HINTS = {
   failed: "Could not set up alerts for when Whispr is closed. Alerts still arrive while it is open in a tab; turn this off and on to try again.",
 };
 
+const DEVICE_STATUS = { active: "Active", pending: "Waiting for approval", revoked: "Revoked", expired: "Expired" };
+
 // Browser permission has no change event we can rely on; the setting is read once and updated on toggle.
 const subscribeNever = () => () => {};
+
+function SettingRow({ title, titleFor, hint, hintId, children }) {
+  return <li className="row setting-row can-wrap">
+    <div className="row-main">
+      <h3 className="row-title">{titleFor ? <label htmlFor={titleFor}>{title}</label> : title}</h3>
+      {hint && <p id={hintId} className="muted">{hint}</p>}
+    </div>
+    {children}
+  </li>;
+}
 
 function NotificationSetting() {
   const stored = useSyncExternalStore(subscribeNever, notificationState, () => "off");
@@ -49,12 +64,11 @@ function NotificationSetting() {
   }
 
   const backgroundHint = state === "on" && background ? BACKGROUND_HINTS[background] : "";
-  return <div className="setting-row">
-    <div><h3><label htmlFor="notify-toggle">Message alerts</label></h3>
-      <p id="notify-hint">{NOTIFICATION_HINTS[state]}{backgroundHint && " " + backgroundHint}</p></div>
+  return <SettingRow title="Message alerts" titleFor="notify-toggle" hintId="notify-hint"
+    hint={NOTIFICATION_HINTS[state] + (backgroundHint ? " " + backgroundHint : "")}>
     <input id="notify-toggle" type="checkbox" role="switch" className="switch" checked={state === "on"}
       disabled={isBusy || state === "unsupported"} aria-describedby="notify-hint" onChange={handleChange} />
-  </div>;
+  </SettingRow>;
 }
 
 function SessionSetting() {
@@ -64,40 +78,36 @@ function SessionSetting() {
     try { await signOutOfBrowser(); window.location.replace("/app"); }
     catch { setError("Could not sign out. Check your connection and try again."); }
   }
-  return <div className="setting-row">
-    <div><h3>Sign out</h3><p>Ends this session. Keys and history stay on this browser so you can sign back in.</p>
-      {error && <p role="alert" className="auth-error">{error}</p>}</div>
-    <button type="button" className="button-secondary" onClick={handleSignOut}>Sign out</button>
-  </div>;
+  return <SettingRow title="Sign out of this browser"
+    hint="Ends this session. Keys and history stay on this browser so you can sign back in.">
+    <button type="button" className="btn btn-secondary" onClick={handleSignOut}><Icon name="logout" />Sign out</button>
+    {error && <p role="alert" className="notice notice-danger setting-error"><Icon name="alert" />{error}</p>}
+  </SettingRow>;
 }
-
-const DEVICE_STATUS = { active: "Active", pending: "Waiting for approval", revoked: "Revoked", expired: "Expired" };
 
 export default function SettingsPage() {
   return <AccountShell>{(data, refresh) => <>
-    <p className="workspace-kicker">YOUR SPACE / SETTINGS</p>
-    <h1>Settings</h1>
-    <p className="workspace-lede">Your profile, this browser and your session.</p>
+    <PageHeader eyebrow="Settings" title="Make it" accent="feel right."
+      lede="Your profile, how Whispr looks, and how this browser behaves." />
 
-    <section className="page-section" aria-labelledby="profile-heading">
-      <h2 id="profile-heading">Profile</h2>
+    <PageSection id="profile-heading" title="Profile" description="Contacts find you by handle and see your display name.">
       {data.profile ? <ProfileForm profile={data.profile} onSaved={refresh} submitLabel="Save changes" />
-        : <p className="section-empty">You have not set up a profile yet. <Link href="/app">Set up your profile ↗</Link></p>}
-    </section>
+        : <p className="muted">You have not set up a profile yet. <Link className="text-link" href="/app">Set up your profile</Link></p>}
+    </PageSection>
 
-    <section className="page-section" aria-labelledby="browser-heading">
-      <h2 id="browser-heading">This browser</h2>
-      <div className="setting-row">
-        <div><h3>Device status</h3>
-          <p>{data.device ? DEVICE_STATUS[data.device.status] || data.device.status : "Not set up"}. Devices, recovery and archive import are managed in Security.</p></div>
-        <Link className="button-secondary" href="/app/security">Open Security</Link>
-      </div>
-      <NotificationSetting />
-    </section>
+    <PageSection id="appearance-heading" title="Appearance" description="Saved on this browser. System follows your device’s light or dark setting.">
+      <ThemeControl name="settings-theme" />
+    </PageSection>
 
-    <section className="page-section" aria-labelledby="session-heading">
-      <h2 id="session-heading">Session</h2>
-      <SessionSetting />
-    </section>
+    <PageSection id="browser-heading" title="This browser">
+      <ul className="row-list">
+        <SettingRow title="Device status"
+          hint={`${data.device ? DEVICE_STATUS[data.device.status] || data.device.status : "Not set up"}. Devices, recovery and archive import live in Security.`}>
+          <Link className="btn btn-secondary" href="/app/security"><Icon name="shield" />Open Security</Link>
+        </SettingRow>
+        <NotificationSetting />
+        <SessionSetting />
+      </ul>
+    </PageSection>
   </>}</AccountShell>;
 }

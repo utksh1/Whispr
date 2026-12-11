@@ -10,6 +10,7 @@ Whispr is a personal project exploring local-first, end-to-end encrypted messagi
 | [Forward secrecy evaluation](./17_Forward_Secrecy_Protocol_Evaluation.md) | Current protocol limitations and requirements for a future ratchet |
 | [Scalability baseline](./SCALABILITY_BASELINE.md) | Reproducing the measured single-host load test and interpreting its limits |
 | [API guide](../api/README.md) | Database setup, configuration, and API operation |
+| [Frontend design](./FRONTEND_DESIGN.md) | Design system, components, motion, accessibility, and the measured UI quality checks |
 | [Client guide](../client/README.md) | Browser setup, supported workflows, and legacy archive import |
 | [Deployment guide](../deploy/README.md) | Hosting, configuration, backups, restore, and operations |
 | [Legacy Supabase decommissioning](./LEGACY_SUPABASE_DECOMMISSION.md) | Inventory and steps to retire the previous hosted system, if applicable |

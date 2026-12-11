@@ -1,0 +1,148 @@
+/* Signed-out and first-run screens: sign-in, profile setup, device setup and pairing, welcome. */
+
+/* ---- Sign in: story on the left, one action on the right ---- */
+.signin { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); background: var(--bg); }
+.signin-story {
+  display: flex; flex-direction: column; gap: var(--space-10); padding: 28px clamp(24px, 5vw, 64px) clamp(32px, 5vw, 56px);
+  background: var(--ink); color: var(--ink-fg); overflow: hidden;
+  --grain-opacity: 0.09;
+}
+.signin-story .brand { color: var(--ink-fg); }
+.signin-story .brand-mark { background: var(--accent); color: var(--accent-fg); }
+.signin-story .eyebrow { color: color-mix(in oklab, var(--ink-fg) 62%, transparent); }
+.signin-story .eyebrow-dot { background: var(--accent); }
+.signin-copy { margin-top: auto; }
+.signin-title {
+  max-width: 11ch; margin-top: var(--space-4); font-size: var(--text-display); font-weight: 600;
+  line-height: 0.98; letter-spacing: var(--tracking-display); text-wrap: balance;
+}
+.signin-title .serif { color: var(--accent); }
+.signin-promises { display: grid; gap: var(--space-3); margin-top: var(--space-8); }
+.signin-promises li {
+  display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-base);
+  color: color-mix(in oklab, var(--ink-fg) 82%, transparent);
+}
+.signin-promises .icon { flex: none; color: var(--accent); font-size: 18px; }
+.signin-seal { display: grid; gap: 10px; max-width: 360px; }
+.signin-bubble {
+  width: fit-content; max-width: 100%; padding: 10px 14px; border-radius: 18px 18px 18px var(--radius-tail);
+  font-size: var(--text-base); animation: rise-in var(--dur-reveal) var(--ease-out) both;
+}
+.signin-bubble.is-cipher {
+  border: 1px dashed color-mix(in oklab, var(--ink-fg) 28%, transparent);
+  color: color-mix(in oklab, var(--ink-fg) 55%, transparent); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.signin-bubble.is-plain {
+  justify-self: end; border-radius: 18px 18px var(--radius-tail) 18px; background: var(--accent); color: var(--accent-fg);
+  font-weight: 500; animation-delay: 240ms;
+}
+.signin-seal figcaption { margin-top: 4px; color: color-mix(in oklab, var(--ink-fg) 50%, transparent); font-size: var(--text-xs); }
+
+.signin-panel { display: grid; place-items: center; padding: clamp(32px, 6vw, 72px) var(--gutter); }
+.signin-card { width: min(100%, 400px); animation: rise-in var(--dur-reveal) var(--ease-out) 80ms both; }
+.signin-card h2 { margin-top: var(--space-3); font-size: var(--text-2xl); font-weight: 600; letter-spacing: var(--tracking-tight); }
+.signin-lede { margin-top: var(--space-3); color: var(--fg-muted); line-height: 1.6; }
+.signin-google, .signin-error { margin-top: var(--space-8); }
+.signin-error { display: grid; gap: var(--space-3); }
+.signin-note {
+  display: flex; gap: 10px; margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--line);
+  color: var(--fg-subtle); font-size: var(--text-xs); line-height: 1.55;
+}
+.signin-note .icon { flex: none; margin-top: 2px; font-size: 14px; }
+.signin-links { display: flex; gap: var(--space-2); margin-top: var(--space-4); color: var(--fg-subtle); font-size: var(--text-sm); }
+
+@media (max-width: 900px) {
+  .signin { grid-template-columns: 1fr; }
+  .signin-story { gap: var(--space-8); padding-bottom: var(--space-10); }
+  .signin-title { font-size: var(--text-3xl); }
+  .signin-seal { display: none; }
+}
+
+/* ---- Stage: the scroll container for full-height /app screens that are not the messenger ---- */
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.stage > .setup, .stage > .welcome, .stage > .empty-state { width: min(100% - 2 * var(--gutter), 680px); margin-inline: auto; }
+.stage > .empty-state { margin-block: auto; }
+
+/* ---- Setup: profile, device, pairing ---- */
+.setup { padding: clamp(32px, 7vh, 80px) 0 96px; animation: rise-in var(--dur-slow) var(--ease-out); }
+.setup-title {
+  margin-top: var(--space-4); font-size: var(--text-3xl); font-weight: 600; line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-display); text-wrap: balance;
+}
+.setup-title .serif { color: color-mix(in oklab, var(--brand) 78%, var(--fg)); }
+.setup > .lede { margin-top: var(--space-3); }
+.setup > .card, .setup > .pairing { margin-top: var(--space-8); }
+.setup-icon {
+  display: grid; place-items: center; width: 52px; height: 52px;
+  border-radius: 16px 16px 16px var(--radius-tail); background: var(--brand-soft); color: var(--brand-soft-fg); font-size: 24px;
+}
+.setup-reconnect { align-items: center; margin-top: var(--space-6); }
+.setup-reconnect > .icon { flex: none; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.btn .spinner { width: 14px; height: 14px; }
+
+/* Setup progress: three bars that fill as you go. */
+.setup-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); max-width: 420px; margin-bottom: var(--space-6); }
+.setup-steps li { display: grid; gap: var(--space-2); }
+.setup-step-bar { height: 3px; border-radius: var(--radius-pill); background: var(--line); overflow: hidden; }
+.setup-step-bar::after {
+  content: ""; display: block; height: 100%; background: var(--brand);
+  transform: scaleX(0); transform-origin: left; transition: transform var(--dur-reveal) var(--ease-out);
+}
+.setup-steps .is-done .setup-step-bar::after, .setup-steps .is-current .setup-step-bar::after { transform: scaleX(1); }
+.setup-steps .is-current .setup-step-bar::after { background: var(--accent); }
+.setup-step-label { display: flex; align-items: center; gap: 6px; color: var(--fg-subtle); font-size: var(--text-xs); font-weight: 560; }
+.setup-steps .is-current .setup-step-label { color: var(--fg); }
+.setup-step-mark {
+  display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  border: 1px solid var(--line-strong); font-size: 10px; font-weight: 700;
+}
+.setup-steps .is-done .setup-step-mark { border-color: transparent; background: var(--brand-soft); color: var(--brand-soft-fg); }
+.setup-steps .is-current .setup-step-mark { border-color: transparent; background: var(--brand); color: var(--brand-fg); }
+
+/* Pairing: the code is the hero of the screen. */
+.pairing {
+  display: grid; justify-items: start; gap: var(--space-4); padding: clamp(20px, 4vw, 36px);
+  border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--surface);
+}
+.pairing-code { max-width: 100%; font-size: clamp(1.05rem, 0.6rem + 2.4vw, 2rem); font-weight: 600; letter-spacing: 0.06em; word-spacing: 0.25em; white-space: nowrap; user-select: all; }
+.pairing-wait { display: flex; align-items: center; gap: 10px; color: var(--fg-muted); font-size: var(--text-sm); }
+.pairing-wait .spinner { width: 14px; height: 14px; color: var(--brand); }
+
+/* ---- Recovery key (Security and the welcome checklist) ---- */
+.recovery-key { display: grid; gap: var(--space-2); }
+.recovery-key-row { display: flex; gap: var(--space-2); }
+.recovery-key-row .input { flex: 1; min-width: 0; }
+@media (max-width: 520px) { .recovery-key-row { flex-direction: column; } }
+
+/* ---- Welcome (first run) ---- */
+.welcome { padding: clamp(32px, 7vh, 80px) 0 96px; animation: rise-in var(--dur-slow) var(--ease-out); }
+.welcome > .lede { margin-top: var(--space-3); }
+.welcome-principles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); margin-top: var(--space-8); }
+.welcome-principles li { padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.welcome-principles h2 { margin-top: var(--space-3); font-size: var(--text-base); font-weight: 650; letter-spacing: -0.01em; }
+.welcome-principles p { margin-top: 4px; color: var(--fg-muted); font-size: var(--text-sm); line-height: 1.55; }
+.welcome-subtitle { margin-top: var(--space-10); font-size: var(--text-md); font-weight: 650; letter-spacing: -0.015em; }
+.welcome-steps { display: grid; margin-top: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.welcome-step { display: flex; gap: var(--space-4); padding: var(--space-5); }
+.welcome-step + .welcome-step { border-top: 1px solid var(--line); }
+.welcome-step-mark {
+  flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%;
+  border: 1.5px solid var(--line-strong); font-size: 13px; transition: background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
+}
+.welcome-step.is-done .welcome-step-mark { border-color: transparent; background: var(--success); color: var(--surface); animation: pop var(--dur-slow) var(--ease-spring); }
+.welcome-step-body { flex: 1; min-width: 0; display: grid; justify-items: start; gap: var(--space-3); }
+.welcome-step-body > * { justify-self: stretch; }
+.welcome-step-body > .btn { justify-self: start; }
+.welcome-step-body h3 { font-size: var(--text-base); font-weight: 650; }
+.welcome-step-body p { color: var(--fg-muted); font-size: var(--text-sm); line-height: 1.6; }
+.welcome-actions { margin-top: var(--space-8); }
+.welcome-later { margin-top: var(--space-3); font-size: var(--text-sm); }
+@keyframes pop { from { transform: scale(0.6); } }
+@media (max-width: 720px) { .welcome-principles { grid-template-columns: 1fr; } }
+
+/* Feature icon: the tail-cornered tile used on onboarding, security and the landing page. */
+.feature-icon {
+  display: inline-grid; place-items: center; flex: none; width: 38px; height: 38px;
+  border-radius: 12px 12px 12px var(--radius-tail); background: var(--brand-soft); color: var(--brand-soft-fg); font-size: 19px;
+}

@@ -12,6 +12,7 @@ The Next.js client supports Google sign-in, device enrollment and pairing, conta
 
 | Route | What it does |
 |---|---|
+| `/` | Public landing page: what Whispr does, two in-page demos that run the real cipher suite and safety-number code on throwaway keys, and an honest status list. |
 | `/app` | Sign-in, then a three-step setup (profile, this browser, a one-time welcome that explains end-to-end encryption, local history and safety numbers, and offers the recovery file and alerts), then Messages: conversation list with previews and unread counts, day-grouped thread, safety-number check, Enter-to-send composer with encrypted photo and file attachments (when the server has media storage), voice and video calls, delete-from-this-browser. On phones the list and thread are separate views. |
 | `/app/contacts` | Directory search by handle, plus contacts saved on this browser with their verification state. |
 | `/app/notifications` | Activity: devices waiting for approval, unsent messages, unread conversations, and a reminder if no recovery file was saved from this browser. |
@@ -19,7 +20,19 @@ The Next.js client supports Google sign-in, device enrollment and pairing, conta
 | `/app/security` | Approve and revoke devices (approving copies your message history to the new device by default), copy history to another device, create a recovery file, import an older archive. |
 | `/app/help` | How delivery states, safety numbers, pairing and local history work. |
 
-Code layout: `src/lib/whispr/` holds protocol, vault and pure helpers (`conversations.js` is unit-tested); `src/components/messenger/` is the inbox; `src/components/account/` holds the profile form and activity feed; `src/components/ui/` holds the app shell and device setup.
+Every app screen has light and dark themes (Settings → Appearance, or the account menu) and a command palette on ⌘K / Ctrl+K.
+
+Code layout:
+
+- `src/lib/whispr/` holds protocol, vault and pure helpers (`conversations.js` is unit-tested).
+- `src/lib/ui/` holds theme, motion and command search.
+- `src/components/messenger/` is the inbox.
+- `src/components/account/` holds the profile form, activity feed and device settings.
+- `src/components/ui/` holds the app shell, navigation, dialogs and device setup.
+- `src/components/landing/` holds the public landing page.
+- `src/styles/` is the design system.
+
+The design system, components and motion rules are described in [Docs/FRONTEND_DESIGN.md](../Docs/FRONTEND_DESIGN.md).
 
 ## How history behaves
 

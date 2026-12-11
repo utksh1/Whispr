@@ -196,13 +196,15 @@ test("browser enrollment, messaging, pairing, recovery and archive import", {
   await bob.getByRole("button", { name: "End call" }).click();
   await pair.getByText("Call ended", { exact: true }).waitFor();
 
-  recovered.once("dialog", dialog => dialog.accept());
   await recovered.getByRole("button", { name: "Delete conversation" }).click();
+  await recovered.getByRole("dialog", { name: "Delete your conversation with bob?" })
+    .getByRole("button", { name: "Delete", exact: true }).click();
   await recovered.getByRole("heading", { name: "Open a conversation" }).waitFor();
   assert.equal(await recovered.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: "bob" }).count(), 0);
-  alice.once("dialog", dialog => dialog.accept());
   await alice.getByRole("button", { name: "Revoke Alice second" }).click();
-  await pair.getByRole("link", { name: "Go to sign in" }).waitFor();
+  await alice.getByRole("dialog", { name: "Revoke Alice second?" }).getByRole("button", { name: "Revoke device" }).click();
+  // A revoked browser loses its session and returns to the sign-in screen.
+  await pair.getByRole("button", { name: "Continue with Google" }).waitFor();
 
 
   await alice.getByLabel("Conversation archive", { exact: true }).setInputFiles({

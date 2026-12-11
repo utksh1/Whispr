@@ -39,28 +39,23 @@ export function ConversationListSkeleton() {
 /** A thread header and alternating message bubbles. */
 export function ThreadSkeleton() {
   return <Region label="Loading messages" className="skeleton-conversation">
-    <div className="skeleton-thread-header">
-      <Bone className="skeleton-circle is-lg" />
+    <div className="thread-header">
+      <Bone className="skeleton-circle" />
       <span className="skeleton-stack"><Bone className="skeleton-line is-strong" width="34%" /><Bone className="skeleton-line" width="22%" /></span>
     </div>
     <Bubbles />
   </Region>;
 }
 
-/** The whole inbox (title, conversation list and thread), for the waits before the messenger can render. */
+/** The whole inbox (conversation list and thread), for the waits before the messenger can render. */
 export function MessengerSkeleton({ label = "Loading your messages" }) {
   return <Region label={label} className="messenger">
-    <div className="whispr-inbox-header" aria-hidden="true">
-      <Bone className="skeleton-title" />
-      <Bone className="skeleton-line" width="120px" />
+    <div className="inbox-pane" aria-hidden="true">
+      <div className="inbox-head"><span className="skeleton-stack">
+        <Bone className="skeleton-title" width="150px" /><Bone className="skeleton-line" width="90px" /></span></div>
+      <div className="skeleton-list is-flush"><Rows count={5} /></div>
     </div>
-    <div className="whispr-inbox" aria-hidden="true">
-      <div className="whispr-conversations">
-        <div className="conversations-head"><Bone className="skeleton-line" width="40%" /></div>
-        <div className="skeleton-list is-flush"><Rows count={5} /></div>
-      </div>
-      <div className="whispr-conversation skeleton-conversation-pane"><Bubbles count={4} /></div>
-    </div>
+    <div className="thread-pane" aria-hidden="true"><Bubbles count={4} /></div>
   </Region>;
 }
 
