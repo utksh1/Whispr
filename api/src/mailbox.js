@@ -1,4 +1,4 @@
-import { NOTIFY_MAILBOX, notifyDevices, transaction } from './db.js';
+import { NOTIFY_MAILBOX, hintSender, transaction } from './db.js';
 import { HttpError } from './http-kit.js';
 import { PUSH_DELAY_SECONDS } from './push.js';
 import * as v from './validate.js';
@@ -53,8 +53,12 @@ async function assertExactFanout(db, ctx, items) {
   throw new HttpError(409, 'device_list_stale', { devices });
 }
 
-/** `push`: whether Web Push is configured; deliveries to peer devices then get a due time for a push. */
-export function mailboxService(pool, { push = false } = {}) {
+/**
+ * `push`: whether Web Push is configured; deliveries to peer devices then get a due time for a push.
+ * `hints`: whether a realtime server LISTENs for NOTIFY hints (false when clients poll).
+ */
+export function mailboxService(pool, { push = false, hints = true } = {}) {
+  const notify = hintSender(hints);
   return {
     enqueue: (session, body) => transaction(pool, async db => {
       const ctx = {
@@ -68,22 +72,27 @@ export function mailboxService(pool, { push = false } = {}) {
         throw new HttpError(400, 'invalid_envelopes');
       }
       await assertExactFanout(db, ctx, items);
-      return insertEnvelopes(db, ctx, items, push);
+      return insertEnvelopes(db, ctx, items, { push, notify });
     }),
 
     async fetch(session, query) {
       const after = query.get('after') ?? '0';
       if (!/^\d{1,18}$/.test(after)) throw new HttpError(400, 'invalid_cursor');
       const limit = Math.min(Number(query.get('limit') ?? 50) || 50, MAX_FETCH);
-      const { rows } = await pool.query(`SELECT seq::text, message_id AS "messageId", payload
-        FROM whispr_app.pending_envelopes WHERE recipient_device_id = $1 AND seq > $2
-        ORDER BY seq LIMIT $3`, [session.deviceId, after, limit + 1]);
+      // One round-trip: the page, plus (on the first page) whether a complete history transfer waits, so
+      // idle devices need no extra request. The outer row always exists, so `history` survives an empty page.
+      const first = after === '0';
+      const { rows: joined } = await pool.query(`SELECT h.ready AS history,
+          p.seq::text AS seq, p.message_id AS "messageId", p.payload
+        FROM (SELECT CASE WHEN $4 THEN EXISTS (
+            SELECT 1 FROM whispr_app.history_parts WHERE target_device_id = $1
+            GROUP BY transfer_id, part_count HAVING count(*) = part_count) END AS ready) h
+        LEFT JOIN LATERAL (SELECT seq, message_id, payload FROM whispr_app.pending_envelopes
+          WHERE recipient_device_id = $1 AND seq > $2 ORDER BY seq LIMIT $3) p ON true
+        ORDER BY p.seq`, [session.deviceId, after, limit + 1, first]);
+      const rows = joined.filter(row => row.seq !== null);
       const page = rows.slice(0, limit);
-      // The first page also says whether a complete history transfer waits, so idle devices need no extra request.
-      const history = after === '0' ? (await pool.query(`SELECT EXISTS (
-          SELECT 1 FROM whispr_app.history_parts WHERE target_device_id = $1
-          GROUP BY transfer_id, part_count HAVING count(*) = part_count) AS ready`, [session.deviceId])).rows[0].ready
-        : undefined;
+      const history = first ? joined[0].history : undefined;
       return {
         envelopes: page.map(row => ({ seq: row.seq, messageId: row.messageId, envelope: JSON.parse(row.payload) })),
         more: rows.length > limit,
@@ -100,7 +109,7 @@ export function mailboxService(pool, { push = false } = {}) {
         RETURNING sender_device_id`, [session.deviceId, ids]);
       await db.query(`DELETE FROM whispr_app.pending_envelopes
         WHERE recipient_device_id = $1 AND message_id = ANY($2::uuid[])`, [session.deviceId, ids]);
-      await notifyDevices(db, NOTIFY_MAILBOX, [...new Set(rows.map(row => row.sender_device_id))], 'receipt');
+      await notify(db, NOTIFY_MAILBOX, [...new Set(rows.map(row => row.sender_device_id))], 'receipt');
       return { acknowledged: rows.length };
     }),
 
@@ -118,7 +127,7 @@ export function mailboxService(pool, { push = false } = {}) {
   };
 }
 
-async function insertEnvelopes(db, ctx, items, push) {
+async function insertEnvelopes(db, ctx, items, { push, notify }) {
   const devices = items.map(item => item.recipientDevice);
   // Copies to the sender's own devices never trigger a push.
   const { rows: inserted } = await db.query(`INSERT INTO whispr_app.deliveries
@@ -141,6 +150,6 @@ async function insertEnvelopes(db, ctx, items, push) {
       SELECT d, $1, p FROM unnest($2::uuid[], $3::text[]) AS t(d, p)`,
     [ctx.messageId, rows.map(item => item.recipientDevice), rows.map(item => item.payload)]);
   }
-  await notifyDevices(db, NOTIFY_MAILBOX, rows.map(item => item.recipientDevice), 'mailbox');
+  await notify(db, NOTIFY_MAILBOX, rows.map(item => item.recipientDevice), 'mailbox');
   return { status: 202, body: { messageId: ctx.messageId, accepted: rows.length, duplicate: items.length - rows.length } };
 }

@@ -13,7 +13,7 @@ import {
 import { createCallController } from "@/lib/whispr/call-controller";
 import { notificationState, notifyIncomingCall, notifyNewMessages } from "@/lib/whispr/preferences";
 import { receiveHistory } from "@/lib/whispr/history";
-import { loadAttachment, prepareMedia, uploadAttachment } from "@/lib/whispr/media";
+import { loadAttachment, MAX_MEDIA_BYTES, prepareMedia } from "@/lib/whispr/media";
 import { enablePush } from "@/lib/whispr/push";
 import { withAccountLock } from "@/lib/whispr/vault";
 import { Avatar } from "./Avatar";
@@ -22,17 +22,19 @@ import { Composer } from "./Composer";
 import { ConversationList } from "./ConversationList";
 import { IdentityPanel } from "./IdentityPanel";
 import { Thread } from "./Thread";
+import { ThreadSkeleton } from "@/components/ui/Skeleton";
+import { pollDelay } from "@/lib/whispr/poll-schedule";
 
 const RESWEEP_MS = 60000;
 /**
- * Hosts without a long-lived server (serverless) have no socket hints; then the page polls instead:
- * messages and calls every few seconds while visible, less often in a background tab.
+ * Hosts without a long-lived server (serverless) have no socket hints; then the page polls instead,
+ * on the schedule in poll-schedule.js (fast while in use, slower when quiet or in a background tab).
  */
 const REALTIME = process.env.NEXT_PUBLIC_WHISPR_REALTIME !== "off";
-const POLL_VISIBLE_MS = 4000;
-const POLL_HIDDEN_MS = 20000;
+const ACTIVITY_EVENTS = ["pointerdown", "keydown", "focus"];
 const CONTACT_RETRY_MS = 5000;
-const EMPTY = { messages: [], contacts: [], archives: [], reads: [] };
+// `loaded` turns true once this browser's history has been read, so an empty inbox is never shown before then.
+const EMPTY = { messages: [], contacts: [], archives: [], reads: [], loaded: false };
 const CONNECTION_TEXT = { connecting: "Connecting…", live: "Connected", polling: "Checking for messages every few seconds",
   offline: "Reconnecting — messages send when you are back online" };
 
@@ -114,13 +116,17 @@ export function Messenger({ data, refresh, state }) {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [sendingLabel, setSendingLabel] = useState("Sending…");
+  const sendingRef = useRef(false);
+  const [savingMessages, setSavingMessages] = useState([]);
   const [files, setFiles] = useState({});
   const [mediaEnabled, setMediaEnabled] = useState(false);
   const [call, setCall] = useState(null);
   const [callsReady, setCallsReady] = useState(false);
   const calls = useRef(null);
   const contactsRef = useRef([]);
+  // When the user, a new message or a call last showed signs of life; quiet pages poll less often.
+  const lastActivity = useRef(0);
+  const inCall = useRef(false);
   const [connection, setConnection] = useState(REALTIME ? "connecting" : "polling");
 
   const draft = drafts[peer] || "";
@@ -176,6 +182,7 @@ export function Messenger({ data, refresh, state }) {
     const sorted = [...messages].sort((a, b) => a.sentAt - b.sentAt);
     const incoming = sorted.filter(message => message.direction === "in");
     if (seenIncoming.current) {
+      if (incoming.some(message => !seenIncoming.current.has(message.id))) lastActivity.current = Date.now();
       const nameOf = id => contacts.find(contact => contact.accountId === id)?.displayName || "a contact";
       // Messages copied from another device are old news there; they raise no alert here.
       notifyNewMessages(incoming.filter(message => !message.imported && !seenIncoming.current.has(message.id))
@@ -183,8 +190,22 @@ export function Messenger({ data, refresh, state }) {
     }
     seenIncoming.current = new Set(incoming.map(message => message.id));
     contactsRef.current = contacts;
-    setSnapshot({ messages: sorted, contacts, archives, reads });
+    setSnapshot({ messages: sorted, contacts, archives, reads, loaded: true });
   }, [vault]);
+
+  // A ringing or connected call needs its signals promptly.
+  useEffect(() => {
+    inCall.current = call !== null;
+    if (call) lastActivity.current = Date.now();
+  }, [call]);
+
+  // Show saved history straight away; the first network sync can take seconds on a slow link.
+  useEffect(() => {
+    reload().catch(() => {
+      setSnapshot(previous => ({ ...previous, loaded: true }));
+      setStatus("Could not read local history.");
+    });
+  }, [reload]);
 
   const inSession = useCallback(task => withAccountLock(account, async () => {
     const current = await apiRequest("/v1/me");
@@ -230,6 +251,8 @@ export function Messenger({ data, refresh, state }) {
     const pollCalls = () => { calls.current?.poll().catch(() => {}); };
     let socket = null;
     let timer;
+    let markActive = null;
+    let onVisible = null;
     if (REALTIME) {
       socket = io(API_ORIGIN, { transports: ["websocket"], withCredentials: true });
       for (const event of ["connect", "mailbox", "receipt"]) socket.on(event, sweep);
@@ -241,13 +264,28 @@ export function Messenger({ data, refresh, state }) {
       socket.on("connect", pollCalls);
       timer = setInterval(sweep, RESWEEP_MS);
     } else {
+      lastActivity.current = Date.now();
+      const schedule = () => {
+        clearTimeout(timer);
+        timer = setTimeout(tick, pollDelay({ visible: document.visibilityState === "visible",
+          idleMs: Date.now() - lastActivity.current, inCall: inCall.current }));
+      };
       const tick = () => {
         if (stopped) return;
         sweep();
         pollCalls();
-        timer = setTimeout(tick, document.visibilityState === "visible" ? POLL_VISIBLE_MS : POLL_HIDDEN_MS);
+        schedule();
       };
-      timer = setTimeout(tick, POLL_VISIBLE_MS);
+      markActive = () => { lastActivity.current = Date.now(); };
+      // Back in view after a slow background interval: check now rather than at the next tick.
+      onVisible = () => {
+        if (document.visibilityState !== "visible") return;
+        markActive();
+        tick();
+      };
+      for (const event of ACTIVITY_EVENTS) window.addEventListener(event, markActive, { passive: true });
+      document.addEventListener("visibilitychange", onVisible);
+      schedule();
     }
     window.addEventListener("online", sweep);
     sweep();
@@ -257,6 +295,8 @@ export function Messenger({ data, refresh, state }) {
       clearInterval(timer);
       clearTimeout(timer);
       window.removeEventListener("online", sweep);
+      for (const event of ACTIVITY_EVENTS) if (markActive) window.removeEventListener(event, markActive);
+      if (onVisible) document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refresh, sync]);
 
@@ -275,8 +315,13 @@ export function Messenger({ data, refresh, state }) {
     return () => { cancelled = true; clearTimeout(retry); };
   }, [inSession, peer, vault, contactAttempt]);
 
-  const conversation = useMemo(() => (peer ? snapshot.messages.filter(message => message.peer === peer) : []),
-    [peer, snapshot.messages]);
+  const allMessages = useMemo(() => {
+    const saved = new Set(snapshot.messages.map(message => message.id));
+    return [...snapshot.messages, ...savingMessages.filter(message => !saved.has(message.id))]
+      .sort((a, b) => a.sentAt - b.sentAt);
+  }, [snapshot.messages, savingMessages]);
+  const conversation = useMemo(() => (peer ? allMessages.filter(message => message.peer === peer) : []),
+    [peer, allMessages]);
   const latestIncoming = useMemo(() => latestIncomingAt(conversation), [conversation]);
   const readAt = snapshot.reads.find(read => read.peer === peer)?.at ?? 0;
 
@@ -287,8 +332,8 @@ export function Messenger({ data, refresh, state }) {
     }))).catch(() => setStatus("Could not update read status on this device."));
   }, [account, peer, visible, latestIncoming, readAt, vault]);
 
-  const conversations = useMemo(() => summarizeConversations(snapshot.messages, snapshot.contacts, snapshot.reads),
-    [snapshot]);
+  const conversations = useMemo(() => summarizeConversations(allMessages, snapshot.contacts, snapshot.reads),
+    [allMessages, snapshot.contacts, snapshot.reads]);
   const archives = useMemo(() => snapshot.archives.flatMap(item => item.conversations.map((archived, index) =>
     ({ ...archived, id: item.id + ":" + index }))), [snapshot.archives]);
   useUnreadTitle(conversations.reduce((total, item) => total + item.unread, 0));
@@ -332,45 +377,57 @@ export function Messenger({ data, refresh, state }) {
 
   async function handleSend(event) {
     event.preventDefault();
-    if (!peer || !current?.contact || current.contact.changed || isSending) return;
+    if (!peer || !current?.contact || current.contact.changed || sendingRef.current) return;
     const text = draft;
     const sending = file;
+    if (!text.trim() && !sending) return;
+    const id = crypto.randomUUID();
+    const expected = current.contact.pin;
+    sendingRef.current = true;
     setIsSending(true);
     setError("");
-    let attachment;
-    if (sending) {
-      // Upload first: the message carries the file's ID and key, so it can only be queued afterwards.
-      setSendingLabel("Encrypting…");
-      try {
-        const prepared = await prepareMedia(sending);
-        // A deliberate, blocking privacy check before anything leaves the browser.
-        if (prepared.keepsMetadata && !window.confirm(KEEPS_METADATA)) {
-          setIsSending(false);
-          setSendingLabel("Sending…");
-          return;
-        }
-        attachment = await uploadAttachment(vault, prepared);
-      } catch (uploadError) {
-        setError(UPLOAD_ERRORS[uploadError.message] ?? "The file could not be uploaded. Check your connection and try again.");
-        setIsSending(false);
-        setSendingLabel("Sending…");
-        return;
-      }
-      setSendingLabel("Sending…");
-    }
+    setSavingMessages(previous => [...previous, { id, device: local.id, peer, direction: "out", body: text,
+      sentAt: Math.floor(Date.now() / 1000), status: "saving", ...(sending ? { pendingMedia: { name: sending.name } } : {}) }]);
+    setDrafts(previous => ({ ...previous, [peer]: "" }));
+    setFiles(previous => ({ ...previous, [peer]: null }));
     try {
-      await withAccountLock(account, () => queueMessage(vault, local, peer, text, current.contact.pin, attachment));
+      // Let the browser paint the saving bubble before image processing starts.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (sending) {
+        const prepared = await prepareMedia(sending);
+        if (!prepared.bytes.length) throw new Error("media_empty");
+        if (prepared.bytes.length > MAX_MEDIA_BYTES) throw new Error("media_too_large");
+        if (prepared.keepsMetadata && !window.confirm(KEEPS_METADATA)) {
+          throw new Error("media_cancelled");
+        }
+        // The local copy is encrypted by the vault and kept until upload succeeds.
+        await withAccountLock(account, async () => {
+          const pendingMedia = { name: prepared.name, type: prepared.type,
+            ...(prepared.width === undefined ? {} : { width: prepared.width }),
+            ...(prepared.height === undefined ? {} : { height: prepared.height }),
+            ...(prepared.thumb === undefined ? {} : { thumb: prepared.thumb }) };
+          const message = await queueMessage(vault, local, peer, text, expected, undefined,
+            { id, pendingMedia, bytes: prepared.bytes });
+          reloadSeq.current += 1;
+          setSnapshot(previous => ({ ...previous, messages: [...previous.messages.filter(item => item.id !== id), message] }));
+        });
+      } else {
+        const message = await withAccountLock(account, () => queueMessage(vault, local, peer, text, expected, undefined, { id }));
+        reloadSeq.current += 1;
+        setSnapshot(previous => ({ ...previous, messages: [...previous.messages.filter(item => item.id !== id), message] }));
+      }
     } catch (sendError) {
-      setError(sendError.message === "identity_changed" ? "This contact’s identity changed. Check its safety number before sending."
-        : "The message could not be queued. Check the message length and try again.");
-      setIsSending(false);
+      if (sendError.message !== "media_cancelled") setError(sendError.message === "identity_changed"
+        ? "This contact’s identity changed. Check its safety number before sending."
+        : UPLOAD_ERRORS[sendError.message] ?? "Could not save this message on this device. Try again.");
+      setDrafts(previous => ({ ...previous, [peer]: [text, previous[peer]].filter(Boolean).join("\n") }));
+      if (sending) setFiles(previous => previous[peer] ? previous : { ...previous, [peer]: sending });
       return;
+    } finally {
+      setSavingMessages(previous => previous.filter(message => message.id !== id));
+      sendingRef.current = false;
+      setIsSending(false);
     }
-    // Keep anything typed or attached while the upload and queue write ran.
-    setDrafts(previous => (previous[peer] === text ? { ...previous, [peer]: "" } : previous));
-    setFiles(previous => (previous[peer] === sending ? { ...previous, [peer]: null } : previous));
-    setIsSending(false);
-    await reload().catch(() => setStatus("Could not read local history."));
     sync();
   }
 
@@ -418,9 +475,10 @@ export function Messenger({ data, refresh, state }) {
     {status && <p role="status" className="sync-status">{status} <button type="button" className="workspace-link" onClick={sync}>Sync now</button></p>}
     <div className="whispr-inbox">
       <ConversationList conversations={conversations} archives={archives} peer={peer} archiveId={archiveId}
+        isLoading={!snapshot.loaded}
         onNavigate={handleNavigate} onOpenArchive={handleOpenArchive} />
       <section className="whispr-conversation" aria-label={peer ? `Conversation with ${peerName}` : "Conversation"}>
-        {peer ? <>
+        {peer && !snapshot.loaded ? <ThreadSkeleton /> : peer ? <>
           <header className="thread-header">
             <Link href="/app" className="thread-back" aria-label="Back to conversations">←</Link>
             <Avatar name={peerName} size="lg" />
@@ -436,7 +494,7 @@ export function Messenger({ data, refresh, state }) {
             contact={current.contact} onAction={handleIdentity} />}
           <Thread threadKey={peer} messages={conversation} onRetry={handleRetry} onLoadMedia={loadMedia} emptyTitle={`Say hello to ${peerName}`}
             emptyText="Messages are encrypted in this browser before they are sent. Compare safety numbers to confirm you are talking to the right person." />
-          <Composer value={draft} onChange={setDraft} onSubmit={handleSend} isBusy={isSending} busyLabel={sendingLabel}
+          <Composer value={draft} onChange={setDraft} onSubmit={handleSend} isBusy={isSending} busyLabel="Saving…"
             file={file} onFile={mediaEnabled ? setFile : undefined}
             disabledReason={disabledReason} error={error} />
         </> : activeArchive ? <>

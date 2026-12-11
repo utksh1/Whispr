@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { ListSkeleton } from "@/components/ui/Skeleton";
 import { apiRequest } from "@/lib/whispr/api";
 import { summarizeConversations } from "@/lib/whispr/conversations";
 
@@ -51,7 +52,7 @@ export function ActivityFeed({ vault }) {
     return () => controller.abort();
   }, [vault, attempt]);
 
-  if (state.status === "loading") return <p role="status">Checking for updates…</p>;
+  if (state.status === "loading") return <ListSkeleton label="Checking for updates" />;
   if (state.status === "error") return <div className="workspace-empty"><div><h2>Could not load activity</h2>
     <p>Check your connection and try again.</p>
     <button type="button" className="workspace-link" onClick={() => setAttempt(value => value + 1)}>Try again ↗</button>

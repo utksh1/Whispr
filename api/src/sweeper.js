@@ -5,6 +5,7 @@ import { sweepMedia } from './media.js';
 
 export const SWEEP_INTERVAL_MS = 30_000;
 const BATCH = 1000;
+const STALE_DEVICE_BATCH = 100;
 const TERMINAL_RETENTION = '7 days';
 const PENDING_DEVICE_TTL = '24 hours';
 const PAIRING_TTL = '1 hour';
@@ -47,11 +48,32 @@ export async function sweepOnce(pool) {
     WHERE p.target_device_id = stale.target_device_id AND p.transfer_id = stale.transfer_id`);
   const stale = await transaction(pool, async db => {
     const { rows } = await db.query(`SELECT id FROM whispr_app.devices WHERE status = 'pending'
-      AND created_at < now() - interval '${PENDING_DEVICE_TTL}' LIMIT 100 FOR UPDATE SKIP LOCKED`);
+      AND created_at < now() - interval '${PENDING_DEVICE_TTL}' LIMIT ${STALE_DEVICE_BATCH} FOR UPDATE SKIP LOCKED`);
     await revokeDevices(db, rows.map(row => row.id));
     return rows.length;
   });
   return { expired: expired.n, terminal, sessions, history: history + abandoned, stalePendingDevices: stale };
+}
+
+/** True when a pass hit one of its batch limits, so more work is probably waiting. */
+const hitLimit = result => result.expired >= BATCH || result.terminal >= BATCH || result.sessions >= BATCH ||
+  result.history >= BATCH || result.stalePendingDevices >= STALE_DEVICE_BATCH;
+
+/**
+ * Repeats bounded passes while they come back full, within `budgetMs`. For hosts that sweep rarely
+ * (a daily scheduled request on serverless): one pass would leave any backlog beyond a batch to grow.
+ * Returns the summed counts and whether it stopped with work left.
+ */
+export async function drainSweep(pool, { budgetMs, sweep = sweepOnce, now = Date.now } = {}) {
+  const deadline = now() + budgetMs;
+  const total = { expired: 0, terminal: 0, sessions: 0, history: 0, stalePendingDevices: 0, passes: 0 };
+  for (;;) {
+    const result = await sweep(pool);
+    for (const key of Object.keys(result)) total[key] += result[key];
+    total.passes += 1;
+    if (!hitLimit(result)) return { ...total, backlog: false };
+    if (now() >= deadline) return { ...total, backlog: true };
+  }
 }
 
 export function startSweeper(pool, log, { storage = null, intervalMs = SWEEP_INTERVAL_MS } = {}) {

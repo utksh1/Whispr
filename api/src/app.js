@@ -20,7 +20,8 @@ import { startSweeper } from './sweeper.js';
  * The request handling shared by the long-running server and serverless hosting: /auth (OIDC) and
  * /v1 (JSON). Returns { storage, handle(req, res) → handled?, isReady() } (isReady throws when not ready).
  */
-export function createHandler({ pool, settings, provider, expectedMigrations, log, push = null, media = null, ice = null }) {
+export function createHandler({ pool, settings, provider, expectedMigrations, log, push = null, media = null, ice = null,
+  hints = true }) {
   if (!settings) throw new Error('Google sign-in must be configured (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ' +
     'WHISPR_API_ORIGIN, WHISPR_WEB_ORIGIN)');
   const sessions = authStore(pool);
@@ -29,8 +30,8 @@ export function createHandler({ pool, settings, provider, expectedMigrations, lo
   const api = apiHttp({
     settings, sessions, log, limiter: rateLimiter(),
     routes: v1Routes({ profiles: profileService(pool), devices: deviceService(pool),
-      mailbox: mailboxService(pool, { push: Boolean(push) }), push: pushService(pool, push),
-      history: historyService(pool), media: mediaService(pool, storage), calls: callService(pool, ice) }),
+      mailbox: mailboxService(pool, { push: Boolean(push), hints }), push: pushService(pool, push),
+      history: historyService(pool), media: mediaService(pool, storage), calls: callService(pool, ice, { hints }) }),
   });
   return {
     sessions,

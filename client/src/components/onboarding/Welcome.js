@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { PageSkeleton } from "@/components/ui/Skeleton";
 import { finishOnboarding, isNewIdentity, pendingOnboarding } from "@/lib/whispr/onboarding";
 import { notificationState, setNotifications } from "@/lib/whispr/preferences";
 import { createRecovery, downloadRecovery } from "@/lib/whispr/recovery";
@@ -138,7 +139,7 @@ export function Welcome({ data, state, mode, onDone }) {
 }
 
 /** Shows the welcome once on a newly set-up browser, then `children` (the messenger). */
-export function OnboardingGate({ data, state, children }) {
+export function OnboardingGate({ data, state, children, fallback = <PageSkeleton label="Loading" /> }) {
   const [pending, setPending] = useState(undefined);
 
   useEffect(() => {
@@ -152,7 +153,7 @@ export function OnboardingGate({ data, state, children }) {
     setPending(null);
   }
 
-  if (pending === undefined) return <p role="status" className="workspace-loading">Loading…</p>;
+  if (pending === undefined) return fallback;
   if (pending) return <Welcome data={data} state={state} mode={pending.mode} onDone={done} />;
   return children;
 }

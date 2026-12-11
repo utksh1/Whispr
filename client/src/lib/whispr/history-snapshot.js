@@ -110,7 +110,8 @@ export async function exportHistory(vault, account) {
     ["message", "contact", "read", "tombstone", "archive"].map(type => vault.list(type)));
   const exportedAt = nowSeconds();
   const { dropped, ...cleaned } = cleanSnapshot(
-    { format: SNAPSHOT_FORMAT, account, messages, contacts, reads, tombstones, archives, exportedAt }, account, exportedAt);
+    { format: SNAPSHOT_FORMAT, account, messages: messages.filter(message => !message.pendingMedia),
+      contacts, reads, tombstones, archives, exportedAt }, account, exportedAt);
   return cleaned;
 }
 

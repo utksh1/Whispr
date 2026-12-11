@@ -1,4 +1,5 @@
 import { fromB64u, toB64u, utf8 } from "./encoding.js";
+import { recordCache } from "./record-cache.js";
 
 let database;
 
@@ -46,6 +47,7 @@ export async function openVault(account) {
   }
   const makeScope = type => JSON.stringify([account, type]);
   const makeKey = (type, id) => JSON.stringify([account, type, id]);
+  const cache = recordCache();
 
   async function decode(data, storageKey) {
     const bytes = await crypto.subtle.decrypt({
@@ -60,20 +62,20 @@ export async function openVault(account) {
     async get(type, id) {
       const storageKey = makeKey(type, id);
       const row = await transaction("records", "readonly", store => store.get(storageKey));
-      return row ? decode(row, storageKey) : undefined;
+      return row ? cache.read(type, row, stored => decode(stored, storageKey)) : undefined;
     },
     async list(type) {
       const rows = await transaction("records", "readonly", store => store.index("scope").getAll(makeScope(type)));
-      return Promise.all(rows.map(row => decode(row, makeKey(type, row.id))));
+      return cache.list(type, rows, row => decode(row, makeKey(type, row.id)));
     },
     async put(type, id, value) {
       const storageKey = makeKey(type, id);
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(storageKey) },
         key, utf8(JSON.stringify(value)));
-      await transaction("records", "readwrite", store => store.put({
-        id, scope: makeScope(type), iv: toB64u(iv), ct: toB64u(ct),
-      }, storageKey));
+      const row = { id, scope: makeScope(type), iv: toB64u(iv), ct: toB64u(ct) };
+      await transaction("records", "readwrite", store => store.put(row, storageKey));
+      cache.remember(type, id, row.iv, value);
     },
     /** Binary records (media). Stored as raw ciphertext, not base64, so large files are not inflated. */
     async getBytes(type, id) {
@@ -91,6 +93,29 @@ export async function openVault(account) {
       await transaction("records", "readwrite", store => store.put({ id, scope: makeScope(type), iv: toB64u(iv), bin },
         storageKey));
     },
-    remove: (type, id) => transaction("records", "readwrite", store => store.delete(makeKey(type, id))),
+    /** Commit the outbox record and its encrypted file together, or remove the file when upload completes. */
+    async putOutboxMessage(message, bytes) {
+      const id = message.id;
+      const messageKey = makeKey("message", id);
+      const mediaKey = makeKey("outbox-media", id);
+      const messageIv = crypto.getRandomValues(new Uint8Array(12));
+      const mediaIv = bytes ? crypto.getRandomValues(new Uint8Array(12)) : null;
+      const [ct, bin] = await Promise.all([
+        crypto.subtle.encrypt({ name: "AES-GCM", iv: messageIv, additionalData: utf8(messageKey) },
+          key, utf8(JSON.stringify(message))),
+        bytes ? crypto.subtle.encrypt({ name: "AES-GCM", iv: mediaIv, additionalData: utf8(mediaKey) }, key, bytes) : null,
+      ]);
+      const row = { id, scope: makeScope("message"), iv: toB64u(messageIv), ct: toB64u(ct) };
+      await transaction("records", "readwrite", store => {
+        if (bytes) store.put({ id, scope: makeScope("outbox-media"), iv: toB64u(mediaIv), bin }, mediaKey);
+        else store.delete(mediaKey);
+        return store.put(row, messageKey);
+      });
+      cache.remember("message", id, row.iv, message);
+    },
+    async remove(type, id) {
+      await transaction("records", "readwrite", store => store.delete(makeKey(type, id)));
+      cache.forget(type, id);
+    },
   };
 }

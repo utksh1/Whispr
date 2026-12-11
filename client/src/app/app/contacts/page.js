@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Avatar } from "@/components/messenger/Avatar";
 import { AccountShell } from "@/components/ui/AccountShell";
 import { RequireActiveDevice } from "@/components/ui/DeviceGate";
+import { ListSkeleton } from "@/components/ui/Skeleton";
 import { apiRequest } from "@/lib/whispr/api";
 
 const SEARCH_DELAY_MS = 250;
@@ -22,7 +23,7 @@ function SavedContacts({ vault }) {
   }, [vault]);
 
   if (error) return <p role="alert" className="auth-error">{error}</p>;
-  if (!contacts) return <p role="status">Loading saved contacts…</p>;
+  if (!contacts) return <ListSkeleton label="Loading saved contacts" />;
   if (!contacts.length) return <p className="section-empty">People you message are saved here, on this browser.</p>;
   return <ul className="contact-list">{contacts.map(contact => <li key={contact.accountId} className="contact-row">
     <Avatar name={contact.displayName} />

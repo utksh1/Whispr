@@ -5,7 +5,7 @@ import { clockTime, groupByDay } from "@/lib/whispr/conversations";
 import { Attachment } from "./Attachment";
 
 const STATUS_LABELS = {
-  queued: "Queued", accepted: "Sent", delivered: "Delivered", expired: "Delivery expired",
+  saving: "Saving on this device…", queued: "Queued", accepted: "Sent", delivered: "Delivered", expired: "Delivery expired",
   failed: "Could not send", synced: "Sent from another device",
   elsewhere_queued: "Waiting to send on another device", elsewhere_failed: "Not sent from another device",
 };
@@ -14,6 +14,7 @@ const FAILURE_HINTS = {
   no_recipient_device: "The contact has no active device.",
   invalid_recipient_device: "A contact device failed verification.",
   fanout_too_large: "The message is too large for all recipient devices.",
+  media_local_missing: "The saved file is no longer available on this device.",
 };
 const STICK_TO_BOTTOM_PX = 120;
 
@@ -24,6 +25,7 @@ function Message({ message, onRetry, onLoadMedia }) {
   const date = new Date(message.sentAt * 1000);
   return <li className={`bubble${outgoing ? " from-me" : ""}${failed ? " is-failed" : ""}`}>
     {message.attachment && onLoadMedia && <Attachment attachment={message.attachment} load={onLoadMedia} />}
+    {message.pendingMedia && <p>{message.pendingMedia.name}</p>}
     {message.body && <p>{message.body}</p>}
     <small><time dateTime={date.toISOString()} title={date.toLocaleString()}>{clockTime(message.sentAt)}</time>
       {label && " · " + label}</small>

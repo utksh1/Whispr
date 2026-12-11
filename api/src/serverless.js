@@ -8,7 +8,7 @@ import { logger } from './log.js';
 import { sweepMedia } from './media.js';
 import { migrations } from './schema.js';
 import { storageConfig } from './storage.js';
-import { sweepOnce } from './sweeper.js';
+import { drainSweep } from './sweeper.js';
 
 /**
  * Serverless hosting (e.g. Vercel functions). One instance serves many requests while it is warm, so the
@@ -17,6 +17,10 @@ import { sweepOnce } from './sweeper.js';
  * Push is off in this mode: its dispatcher needs a process that keeps running.
  */
 const POOL_MAX = 3;
+// A new connection costs a TLS handshake (several round-trips); keep it across the 20 s hidden-tab poll.
+const IDLE_MS = 60_000;
+// The scheduled cleanup runs once a day: drain backlog for up to this long, inside the 30 s function limit.
+const SWEEP_BUDGET_MS = 18_000;
 const log = logger();
 let ready;
 
@@ -28,7 +32,7 @@ function build() {
   } catch (error) {
     log.error('sign_in_not_configured', { reason: error instanceof Error ? error.message : 'unknown' });
   }
-  const pool = new pg.Pool({ ...databaseConfig(env, 'runtime'), max: POOL_MAX, idleTimeoutMillis: 10_000,
+  const pool = new pg.Pool({ ...databaseConfig(env, 'runtime'), max: POOL_MAX, idleTimeoutMillis: IDLE_MS,
     query_timeout: 5000, statement_timeout: 4000 });
   pool.on('error', () => log.warn('idle_db_connection_failed'));
   const provider = googleOidc(settings ?? {}, { issuer: settings?.issuer, allowHttp: false });
@@ -36,7 +40,7 @@ function build() {
     pool,
     // Without Google sign-in only the health checks answer, so the database link can be checked first.
     handler: settings && createHandler({ pool, settings, provider, expectedMigrations, log, media: storageConfig(env),
-      ice: iceConfig(env) }),
+      ice: iceConfig(env), hints: false }),
   }));
 }
 
@@ -75,9 +79,10 @@ export default async function handle(req, res) {
   if (!app.handler) return json(res, 503, { error: 'sign_in_not_configured' });
   if (path === '/internal/sweep') {
     if (!cronAuthorized(req)) return json(res, 401, { error: 'unauthorized' });
-    const result = await sweepOnce(app.pool);
+    const result = await drainSweep(app.pool, { budgetMs: SWEEP_BUDGET_MS });
     const media = await sweepMedia(app.pool, app.handler.storage).catch(() => ({ deleted: 0, failed: -1 }));
     log.info('sweep', { ...result, media: media.deleted });
+    if (result.backlog) log.warn('sweep_backlog', { passes: result.passes });
     return json(res, 200, { ...result, media });
   }
   if (await app.handler.handle(req, res)) return;

@@ -23,3 +23,9 @@ export function notifyDevices(db, channel, deviceIds, kind) {
   return db.query('SELECT pg_notify($1, d::text || $3) FROM unnest($2::uuid[]) AS d',
     [channel, deviceIds, ':' + kind]);
 }
+
+/**
+ * The NOTIFY sender for a deployment. Hints only help when something LISTENs (the Socket.IO server); without
+ * one (serverless, where clients poll) each hint would cost a database round-trip for nothing.
+ */
+export const hintSender = enabled => enabled ? notifyDevices : () => Promise.resolve();

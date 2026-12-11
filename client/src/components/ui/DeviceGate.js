@@ -9,6 +9,7 @@ import { pairingCode } from "@/lib/whispr/keys";
 import { createRecovery, downloadRecovery, readRecovery, importLegacyArchive } from "@/lib/whispr/recovery";
 import { startOnboarding } from "@/lib/whispr/onboarding";
 import { SetupSteps } from "@/components/onboarding/SetupSteps";
+import { ListSkeleton, PageSkeleton } from "@/components/ui/Skeleton";
 import { openVault, withAccountLock } from "@/lib/whispr/vault";
 
 const HISTORY_ERRORS = {
@@ -18,7 +19,7 @@ const HISTORY_ERRORS = {
   identity_mismatch: "Your account identity changed. Reload this page before copying history.",
 };
 
-export function DeviceGate({ data, refresh, children }) {
+export function DeviceGate({ data, refresh, children, fallback = <PageSkeleton label="Opening this browser’s keys" /> }) {
   const account = data.account.id;
   const [state, setState] = useState(null);
   const [feedback, setFeedback] = useState("");
@@ -70,7 +71,7 @@ export function DeviceGate({ data, refresh, children }) {
     } finally { setBusy(false); }
   }
 
-  if (!state) return <p role="status">Checking this browser’s keys…</p>;
+  if (!state) return fallback;
   if (state.error) return <div className="workspace-empty"><div><h2>Device keys could not be opened</h2>
     <p>Use a browser with Web Crypto, Web Locks and IndexedDB. If your keys are unreadable, use a fresh browser profile to pair or recover.</p>
     <button className="workspace-link" onClick={() => refresh()}>Check again</button>
@@ -220,7 +221,7 @@ export function DeviceSettings({ data, refresh, state }) {
             else await load();
           });
         }}>Revoke {device.label}</button>}
-      </li>)}</ul> : <p role="status">Loading devices…</p>}
+      </li>)}</ul> : <ListSkeleton label="Loading devices" count={2} />}
     </div></section>
     <section className="workspace-empty"><div className="w-full"><h2>Account recovery</h2>
       <p>Save a recovery file and keep its key separately. Together they can restore your account identity after Google sign-in. Conversation history and device keys remain on their original devices.</p>

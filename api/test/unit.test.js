@@ -119,3 +119,27 @@ test('a database CA can be given inline as PEM (serverless), never together with
   assert.throws(() => databaseConfig({ ...env, DB_CA_PEM: pem, DB_CA_FILE: '/x' }, 'runtime'), /not both/);
   assert.throws(() => databaseConfig({ ...env, DB_CA_PEM: pem, DB_TLS_MODE: 'disable' }, 'runtime'), /verified TLS/);
 });
+
+test('NOTIFY hints cost a query only where something listens (not on serverless)', async () => {
+  const { hintSender } = await import('../src/db.js');
+  const sent = [];
+  const db = { query: async (sql, params) => { sent.push(params); return { rows: [] }; } };
+  await hintSender(false)(db, 'whispr_mailbox', ['00000000-0000-4000-8000-000000000001'], 'mailbox');
+  assert.equal(sent.length, 0, 'no round-trip when nothing listens');
+  await hintSender(true)(db, 'whispr_mailbox', ['00000000-0000-4000-8000-000000000001'], 'mailbox');
+  assert.deepEqual(sent, [['whispr_mailbox', ['00000000-0000-4000-8000-000000000001'], ':mailbox']]);
+  await hintSender(true)(db, 'whispr_mailbox', [], 'mailbox');
+  assert.equal(sent.length, 1, 'an empty device list never queries');
+});
+
+test('the scheduled sweep repeats full passes until the backlog is gone or its time is up', async () => {
+  const { drainSweep } = await import('../src/sweeper.js');
+  const pass = (expired, sessions = 0) => ({ expired, terminal: 0, sessions, history: 0, stalePendingDevices: 0 });
+  const script = [pass(1000), pass(1000, 3), pass(12)];
+  const done = await drainSweep(null, { budgetMs: 60_000, sweep: async () => script.shift() });
+  assert.deepEqual(done, { expired: 2012, terminal: 0, sessions: 3, history: 0, stalePendingDevices: 0, passes: 3, backlog: false });
+  let clock = 0;
+  const timed = await drainSweep(null, { budgetMs: 10, now: () => clock, sweep: async () => { clock += 6; return pass(1000); } });
+  assert.equal(timed.passes, 2);
+  assert.equal(timed.backlog, true, 'reports that work is left when time runs out');
+});

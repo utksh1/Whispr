@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { filterConversations, listTime } from "@/lib/whispr/conversations";
 import { attachmentLabel } from "@/lib/whispr/media";
+import { ConversationListSkeleton } from "@/components/ui/Skeleton";
 import { Avatar } from "./Avatar";
 
 function ConversationLink({ item, selected, onNavigate }) {
-  const text = item.last.body || (item.last.attachment ? attachmentLabel(item.last.attachment) : "");
+  const text = item.last.body || (item.last.attachment ? attachmentLabel(item.last.attachment) : item.last.pendingMedia?.name || "");
   const preview = item.last.direction === "out" ? `You: ${text}` : text;
   return <Link href={"/app?peer=" + item.accountId} className="conversation-item"
     aria-current={selected ? "page" : undefined} onClick={onNavigate}>
@@ -26,9 +27,9 @@ function ConversationLink({ item, selected, onNavigate }) {
 
 /**
  * @param {{ conversations: Array<object>, archives: Array<{id: string, title: string}>, peer: string|null,
- *   archiveId: string, onNavigate: (event: Event) => void, onOpenArchive: (id: string) => void }} props
+ *   archiveId: string, isLoading?: boolean, onNavigate: (event: Event) => void, onOpenArchive: (id: string) => void }} props
  */
-export function ConversationList({ conversations, archives, peer, archiveId, onNavigate, onOpenArchive }) {
+export function ConversationList({ conversations, archives, peer, archiveId, isLoading = false, onNavigate, onOpenArchive }) {
   const [query, setQuery] = useState("");
   const visible = filterConversations(conversations, query);
   return <nav aria-label="Conversations" className="whispr-conversations">
@@ -37,7 +38,8 @@ export function ConversationList({ conversations, archives, peer, archiveId, onN
       {conversations.length > 3 && <input type="search" className="conversations-search" value={query}
         onChange={event => setQuery(event.target.value)} placeholder="Search" aria-label="Search conversations" />}
     </div>
-    {!conversations.length && <div className="conversations-empty">
+    {isLoading && <ConversationListSkeleton />}
+    {!isLoading && !conversations.length && <div className="conversations-empty">
       <p>No conversations yet.</p>
       <Link className="workspace-link" href="/app/contacts">Find someone by handle ↗</Link>
     </div>}

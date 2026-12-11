@@ -2,7 +2,7 @@ import { apiRequest } from "./api";
 import { fromB64u, utf8 } from "./encoding";
 import { openEnvelope, sealEnvelope, verifyDirectoryDevice } from "./envelope";
 import { deviceCertStatement, importVerifyKey, nowSeconds, verifyStatement } from "./keys";
-import { forgetMedia } from "./media";
+import { forgetMedia, uploadAttachment } from "./media";
 
 export const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export const MAX_TEXT_BYTES = 8192;
@@ -58,14 +58,17 @@ export async function verifiedDevices(vault, directory, identityKey, omit) {
 }
 
 /** Queues a message; `attachment` is an uploaded media descriptor (media.js), and then the text may be empty. */
-export async function queueMessage(vault, local, peer, body, expected, attachment) {
-  if ((!body.trim() && !attachment) || utf8(body).length > MAX_TEXT_BYTES) throw new Error("body_too_long");
+export async function queueMessage(vault, local, peer, body, expected, attachment, options = {}) {
+  if ((!body.trim() && !attachment && !options.pendingMedia) || utf8(body).length > MAX_TEXT_BYTES) throw new Error("body_too_long");
+  if (options.pendingMedia && !(options.bytes instanceof Uint8Array)) throw new Error("media_local_missing");
   const pin = await vault.get("contact", peer);
   if (!pin || pin.identityKey !== expected.identityKey || pin.identityVersion !== expected.identityVersion) throw new Error("identity_changed");
-  const message = { id: crypto.randomUUID(), device: local.id, peer, direction: "out", body,
+  const message = { id: options.id ?? crypto.randomUUID(), device: local.id, peer, direction: "out", body,
     sentAt: nowSeconds(), status: "queued", identityKey: pin.identityKey, identityVersion: pin.identityVersion,
-    ...(attachment ? { attachment } : {}) };
-  await vault.put("message", message.id, message);
+    ...(attachment ? { attachment } : {}), ...(options.pendingMedia ? { pendingMedia: options.pendingMedia } : {}) };
+  if (options.pendingMedia) await vault.putOutboxMessage(message, options.bytes);
+  else await vault.put("message", message.id, message);
+  return message;
 }
 
 async function sendQueued(vault, account, local, keys, message) {
@@ -179,13 +182,26 @@ export async function syncOutbox(vault, account, local, keys) {
   const messages = await vault.list("message");
   for (const message of messages) {
     if (message.device !== local.id || message.status !== "queued") continue;
+    let ready = message;
     try {
-      await sendQueued(vault, account, local, keys, message);
+      if (message.pendingMedia) {
+        const { pin, changed } = await loadContact(vault, message.peer);
+        if (changed || pin.identityKey !== message.identityKey || pin.identityVersion !== message.identityVersion) {
+          throw new Error("identity_changed");
+        }
+        const bytes = await vault.getBytes("outbox-media", message.id);
+        if (!bytes) throw new Error("media_local_missing");
+        const attachment = await uploadAttachment(vault, { ...message.pendingMedia, bytes });
+        const { pendingMedia, ...rest } = message;
+        ready = { ...rest, attachment };
+        await vault.putOutboxMessage(ready);
+      }
+      await sendQueued(vault, account, local, keys, ready);
     } catch (error) {
       if (error.status === 401 || error.status === 403 || error.status === 429 || error.status >= 500 || error instanceof TypeError ||
           (!error.code && !["identity_changed", "identity_mismatch", "invalid_recipient_device", "no_recipient_device",
-            "fanout_too_large"].includes(error.message))) throw error;
-      await vault.put("message", message.id, { ...message, status: "failed", failure: error.code || error.message });
+            "fanout_too_large", "media_local_missing"].includes(error.message))) throw error;
+      await vault.put("message", message.id, { ...ready, status: "failed", failure: error.code || error.message });
     }
   }
   const pending = (await vault.list("message")).filter(message => message.device === local.id && message.status === "accepted");
@@ -219,6 +235,7 @@ export async function deleteConversation(vault, peer) {
     await vault.put("tombstone", message.id, { id: message.id, peer, deletedAt: now });
     await vault.remove("message", message.id);
     if (message.attachment) await forgetMedia(vault, message.attachment.id);
+    if (message.pendingMedia) await vault.remove("outbox-media", message.id);
   }
   await vault.remove("read", peer);
   for (const tombstone of await vault.list("tombstone")) {

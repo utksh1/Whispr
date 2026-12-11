@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { NOTIFY_MAILBOX, notifyDevices, transaction } from './db.js';
+import { NOTIFY_MAILBOX, hintSender, transaction } from './db.js';
 import { HttpError } from './http-kit.js';
 import { rateLimiter } from './rate-limit.js';
 import * as v from './validate.js';
@@ -68,7 +68,9 @@ const MAX_PENDING_PER_DEVICE = 50;
  * `ice`: the configuration from iceConfig(), or null when calls use direct connections only.
  * `limiter`: a rateLimiter() for per-pair limits (one per replica, like the route limits).
  */
-export function callService(pool, ice, limiter = rateLimiter()) {
+/** `hints`: whether a realtime server LISTENs for NOTIFY hints (false when clients poll). */
+export function callService(pool, ice, { limiter = rateLimiter(), hints = true } = {}) {
+  const notify = hintSender(hints);
   return {
     /**
      * ICE servers for one call. The TURN username is `<expiry>:<per-account tag>`, an HMAC of the account
@@ -112,7 +114,7 @@ export function callService(pool, ice, limiter = rateLimiter()) {
       await db.query(`INSERT INTO whispr_app.call_signals (recipient_device_id, sender_device_id, payload)
         SELECT d, $1, p FROM unnest($2::uuid[], $3::text[]) AS t(d, p)`,
       [ctx.deviceId, devices, items.map(item => item.payload)]);
-      await notifyDevices(db, NOTIFY_MAILBOX, devices, 'signal');
+      await notify(db, NOTIFY_MAILBOX, devices, 'signal');
       return { status: 202, body: { accepted: items.length } };
     }),
 
