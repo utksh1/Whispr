@@ -1,6 +1,6 @@
 # Whispr
 
-**End-to-end encrypted one-to-one messaging where history lives on your devices and the server only relays ciphertext.**
+**A personal project exploring end-to-end encrypted, local-first one-to-one messaging.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
@@ -27,7 +27,7 @@
   * The server rejects a send whose list of recipient devices is stale, so no device is silently skipped.
 * **Realtime is a hint.** Socket.IO only says "check your mailbox", so a missed hint loses nothing. PostgreSQL `NOTIFY` fans hints out across replicas, so there is no Redis.
 * **The server handles ciphertext and public keys.** It also sees routing metadata such as account IDs, timing and envelope sizes.
-* **Pairing and recovery.** Pairing authorizes a new browser. An encrypted recovery file and its separate key can restore the existing account identity. Conversation history stays on its original browser.
+* **Pairing and recovery.** Pairing authorizes a new browser. An encrypted recovery file and its separate key can restore the existing account identity. Identity recovery does not restore conversation history; pairing can optionally copy encrypted history to a new device.
 
 The full design, threat model and protocol are in [Docs/SYSTEM_DESIGN.md](./Docs/SYSTEM_DESIGN.md).
 
@@ -54,7 +54,7 @@ The full design, threat model and protocol are in [Docs/SYSTEM_DESIGN.md](./Docs
 api/       Node.js API, SQL migrations, tests, load driver, local mock OIDC provider
 client/    Next.js web client; client/src/lib/whispr holds the protocol modules the API tests also use
 deploy/    Reference production deployment (Compose + Caddy) and runbook
-Docs/      Design, scalability baseline, product docs, legacy decommissioning
+Docs/      Architecture, security evaluation, scalability and legacy operations
 ```
 
 ## Run it locally
@@ -101,7 +101,7 @@ Install Chromium with `npx playwright install chromium` in `client/` before runn
 | Capacity, thresholds and when to scale | [Docs/SCALABILITY_BASELINE.md](./Docs/SCALABILITY_BASELINE.md) |
 | Forward secrecy evaluation (#5) | [Docs/17_Forward_Secrecy_Protocol_Evaluation.md](./Docs/17_Forward_Secrecy_Protocol_Evaluation.md) |
 | Retiring the Supabase deployment (#41) | [Docs/LEGACY_SUPABASE_DECOMMISSION.md](./Docs/LEGACY_SUPABASE_DECOMMISSION.md) |
-| Product goals and backlog | [Docs/README.md](./Docs/README.md) |
+| Documentation index | [Docs/README.md](./Docs/README.md) |
 
 ## Contributing and security reports
 

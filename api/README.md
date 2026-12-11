@@ -1,6 +1,6 @@
 # Whispr portable API foundation
 
-This is the standalone foundation for [Whispr #35](https://github.com/utksh1/Whispr/issues/35). It uses standard PostgreSQL and a non-root OCI image. It always exposes `GET/HEAD /livez` and `GET/HEAD /readyz`. The API requires Google sign-in configuration and migration `0003`. The Next.js client uses this API for accounts, devices, messaging and recovery.
+The Whispr API handles authentication, device registration, encrypted delivery, and realtime notifications. It uses standard PostgreSQL and a non-root OCI image. It always exposes `GET/HEAD /livez` and `GET/HEAD /readyz`. The API requires Google sign-in configuration and migration `0003`. The Next.js client uses this API for accounts, devices, messaging and recovery.
 
 ## Local Compose
 

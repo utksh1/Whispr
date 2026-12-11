@@ -23,7 +23,7 @@ Code layout: `src/lib/whispr/` holds protocol, vault and pure helpers (`conversa
 
 ## How history behaves
 
-Messages are encrypted in IndexedDB and synchronized while the Messages screen is open. Delivery appears only after a recipient device acknowledges a durable write. Browser storage can be cleared or evicted. Pairing and identity recovery establish a new device without copying old history. To recover identity, create a recovery file in Security and store its random recovery key separately. Setting up a fresh device with both items preserves the account identity. Resetting without them replaces that identity and revokes the old devices.
+Messages are encrypted in IndexedDB and synchronized while the Messages screen is open. Delivery appears only after a recipient device acknowledges a durable write. Browser storage can be cleared or evicted. Pairing can copy encrypted history to a new device; identity recovery alone does not restore history. To recover identity, create a recovery file in Security and store its random recovery key separately. Setting up a fresh device with both items preserves the account identity. Resetting without them replaces that identity and revokes the old devices.
 
 ## Import legacy history
 
