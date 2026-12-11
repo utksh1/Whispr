@@ -15,6 +15,12 @@ function port(value, name, fallback) {
   return Number(raw);
 }
 
+function connectTimeout(value) {
+  if (value === undefined || value === '') return 2500;
+  if (!/^\d+$/.test(value) || Number(value) < 500 || Number(value) > 30000) throw new Error('DB_CONNECT_TIMEOUT_MS must be 500-30000');
+  return Number(value);
+}
+
 export function databaseConfig(env, role) {
   const host = required(env, 'DB_HOST');
   if (!isIP(host) && !/^[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$/.test(host)) {
@@ -22,14 +28,19 @@ export function databaseConfig(env, role) {
   }
   const mode = env.DB_TLS_MODE ?? 'verify-full';
   if (!['verify-full', 'disable'].includes(mode)) throw new Error('Invalid DB_TLS_MODE');
-  if (mode === 'disable' && (env.NODE_ENV === 'production' || env.DB_CA_FILE)) {
+  if (env.DB_CA_FILE && env.DB_CA_PEM) throw new Error('Set DB_CA_FILE or DB_CA_PEM, not both');
+  // DB_CA_PEM carries the certificate itself, for hosts without a file system for secrets (serverless).
+  const ca = env.DB_CA_PEM?.includes('BEGIN CERTIFICATE') ? env.DB_CA_PEM.replace(/\\n/g, '\n')
+    : env.DB_CA_FILE ? readFileSync(env.DB_CA_FILE, 'utf8') : undefined;
+  if (env.DB_CA_PEM && !ca) throw new Error('DB_CA_PEM must be a PEM certificate');
+  if (mode === 'disable' && (env.NODE_ENV === 'production' || ca)) {
     throw new Error('Production and custom CA connections require verified TLS');
   }
   const prefix = role === 'migration' ? 'DB_MIGRATOR' : 'DB_RUNTIME';
   const ssl = mode === 'disable' ? false : {
     rejectUnauthorized: true,
     checkServerIdentity: (_name, cert) => checkServerIdentity(host, cert),
-    ...(env.DB_CA_FILE ? { ca: readFileSync(env.DB_CA_FILE, 'utf8') } : {}),
+    ...(ca ? { ca } : {}),
   };
   return {
     host, port: port(env.DB_PORT, 'DB_PORT', 5432), ssl,
@@ -37,7 +48,8 @@ export function databaseConfig(env, role) {
     user: required(env, prefix + '_USER'),
     password: required(env, prefix + '_PASSWORD'),
     application_name: role === 'migration' ? 'whispr-migrate' : 'whispr-portable-api',
-    connectionTimeoutMillis: 2500,
+    // Raise DB_CONNECT_TIMEOUT_MS for a distant or tunnelled database (TLS setup costs several round trips).
+    connectionTimeoutMillis: connectTimeout(env.DB_CONNECT_TIMEOUT_MS),
   };
 }
 

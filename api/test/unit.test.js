@@ -109,3 +109,13 @@ test('ICE settings: optional, validated, and TURN always comes with a strong sha
   assert.throws(() => iceConfig({ TURN_URLS: 'turn:a.example?transport=quic', TURN_SECRET: 'x'.repeat(40) }), /TURN_URLS/);
   assert.throws(() => iceConfig({ STUN_URLS: 'stun:a.example', TURN_TTL_SECONDS: '60' }), /TURN_TTL_SECONDS/);
 });
+
+test('a database CA can be given inline as PEM (serverless), never together with a file or with TLS off', () => {
+  const pem = '-----BEGIN CERTIFICATE-----\\nMIIB\\n-----END CERTIFICATE-----';
+  const config = databaseConfig({ ...env, DB_CA_PEM: pem }, 'runtime');
+  assert.equal(config.ssl.ca, '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
+  assert.equal(config.ssl.rejectUnauthorized, true);
+  assert.throws(() => databaseConfig({ ...env, DB_CA_PEM: 'not a cert' }, 'runtime'), /PEM certificate/);
+  assert.throws(() => databaseConfig({ ...env, DB_CA_PEM: pem, DB_CA_FILE: '/x' }, 'runtime'), /not both/);
+  assert.throws(() => databaseConfig({ ...env, DB_CA_PEM: pem, DB_TLS_MODE: 'disable' }, 'runtime'), /verified TLS/);
+});

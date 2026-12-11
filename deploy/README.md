@@ -207,3 +207,20 @@ Follow [Docs/SCALABILITY_BASELINE.md](../Docs/SCALABILITY_BASELINE.md):
 | `api.yml` | `deploy` | This stack behind Caddy over HTTPS: TLS-only database, probe hiding, auth rate limit, backup and restore |
 
 `api.yml` runs on every pull request with no path filters, so these checks always report and are safe to mark required. Real Google sign-in and public Let's Encrypt issuance can only be exercised on a staging host. Record those results separately from CI.
+
+## API on Vercel (serverless, optional)
+
+The API can also run as a Vercel project (`api/` as the root directory; `api/vercel.json`), with the client
+serving it on the same origin. Trade-offs against the Compose deployment: no WebSocket hints (clients poll every
+few seconds; build the client with `NEXT_PUBLIC_WHISPR_REALTIME=off`), cleanup runs once a day from Vercel Cron,
+and background push is off.
+
+* **API project settings:** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_RUNTIME_USER`, `DB_RUNTIME_PASSWORD`; `DB_CA_PEM`
+  (the database's CA or self-signed certificate as text, for verified TLS); `DB_CONNECT_TIMEOUT_MS` for a distant
+  database; `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; `WHISPR_API_ORIGIN` and `WHISPR_WEB_ORIGIN` both set to the
+  client's origin (e.g. `https://client.example.com`); `CRON_SECRET` (24+ random bytes).
+* **Client project settings:** `WHISPR_API_PROXY` (the API project's `*.vercel.app` URL),
+  `NEXT_PUBLIC_WHISPR_API_ORIGIN` (the client's own origin) and `NEXT_PUBLIC_WHISPR_REALTIME=off`.
+* **Database:** provision the roles with `api/db/provision.sql` and run `node src/migrate.js` as the migrator
+  from a trusted machine before the first deploy and after each migration is added.
+* **Google:** the authorized redirect URI is `https://<client origin>/auth/google/callback`.

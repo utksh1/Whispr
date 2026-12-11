@@ -17,14 +17,10 @@ import { objectStorage } from './storage.js';
 import { startSweeper } from './sweeper.js';
 
 /**
- * Assembles the Whispr API: health, /auth (OIDC), /v1 (JSON) and /socket.io (hints).
- * `listenConfig` is a direct (non-pooled) Postgres connection used for LISTEN.
- * `push` is the optional Web Push (VAPID) configuration from pushConfig(); null disables push.
- * `media` is the optional object storage configuration from storageConfig(); null disables attachments.
- * `ice` is the optional STUN/TURN configuration from iceConfig(); null means direct connections only.
+ * The request handling shared by the long-running server and serverless hosting: /auth (OIDC) and
+ * /v1 (JSON). Returns { storage, handle(req, res) → handled?, isReady() } (isReady throws when not ready).
  */
-export function createApp({ pool, settings, provider, expectedMigrations, listenConfig, log, sweep = true,
-  push = null, media = null, ice = null }) {
+export function createHandler({ pool, settings, provider, expectedMigrations, log, push = null, media = null, ice = null }) {
   if (!settings) throw new Error('Google sign-in must be configured (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ' +
     'WHISPR_API_ORIGIN, WHISPR_WEB_ORIGIN)');
   const sessions = authStore(pool);
@@ -36,13 +32,31 @@ export function createApp({ pool, settings, provider, expectedMigrations, listen
       mailbox: mailboxService(pool, { push: Boolean(push) }), push: pushService(pool, push),
       history: historyService(pool), media: mediaService(pool, storage), calls: callService(pool, ice) }),
   });
-  const { server, drain } = healthServer(async () => {
-    const { rows: [result] } = await pool.query(readReadiness);
-    if (!result.schema_usable || !result.grants_usable) throw new Error('Application schema is unavailable');
-    checkHistory(result.history, expectedMigrations);
-  }, async (req, res) => (await auth(req, res)) || api(req, res));
-  const realtime = attachRealtime(server, { settings, sessions, listenConfig, log });
-  const stopSweeper = sweep ? startSweeper(pool, log, { storage }) : () => {};
+  return {
+    sessions,
+    storage,
+    handle: async (req, res) => (await auth(req, res)) || api(req, res),
+    async isReady() {
+      const { rows: [result] } = await pool.query(readReadiness);
+      if (!result.schema_usable || !result.grants_usable) throw new Error('Application schema is unavailable');
+      checkHistory(result.history, expectedMigrations);
+    },
+  };
+}
+
+/**
+ * Assembles the long-running Whispr API: health, /auth, /v1 and /socket.io (hints), with the sweeper and
+ * push dispatcher. `listenConfig` is a direct (non-pooled) Postgres connection used for LISTEN.
+ * `push` is the optional Web Push (VAPID) configuration from pushConfig(); null disables push.
+ * `media` is the optional object storage configuration from storageConfig(); null disables attachments.
+ * `ice` is the optional STUN/TURN configuration from iceConfig(); null means direct connections only.
+ */
+export function createApp({ pool, settings, provider, expectedMigrations, listenConfig, log, sweep = true,
+  push = null, media = null, ice = null }) {
+  const handler = createHandler({ pool, settings, provider, expectedMigrations, log, push, media, ice });
+  const { server, drain } = healthServer(handler.isReady, handler.handle);
+  const realtime = attachRealtime(server, { settings, sessions: handler.sessions, listenConfig, log });
+  const stopSweeper = sweep ? startSweeper(pool, log, { storage: handler.storage }) : () => {};
   const stopPush = sweep && push ? startPushDispatcher(pool, push, log) : async () => {};
 
   return {

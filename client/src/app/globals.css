@@ -237,7 +237,7 @@ button:disabled { cursor: not-allowed; }
 .whispr-inbox-header .workspace-link { margin-top: 0; }
 .connection-badge { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
 .connection-badge > span { width: 8px; height: 8px; border-radius: 50%; background: #c48b2c; }
-.connection-badge.is-live > span { background: #4f9a5c; box-shadow: 0 0 0 3px #4f9a5c26; }
+.connection-badge.is-live > span, .connection-badge.is-polling > span { background: #4f9a5c; box-shadow: 0 0 0 3px #4f9a5c26; }
 .sync-status { margin-top: 12px; padding: 10px 14px; border-radius: 6px; background: #fbf3e2; color: #6d4c12; font-size: 13px; }
 .sync-status .workspace-link { margin: 0 0 0 8px; }
 

@@ -24,9 +24,17 @@ import { IdentityPanel } from "./IdentityPanel";
 import { Thread } from "./Thread";
 
 const RESWEEP_MS = 60000;
+/**
+ * Hosts without a long-lived server (serverless) have no socket hints; then the page polls instead:
+ * messages and calls every few seconds while visible, less often in a background tab.
+ */
+const REALTIME = process.env.NEXT_PUBLIC_WHISPR_REALTIME !== "off";
+const POLL_VISIBLE_MS = 4000;
+const POLL_HIDDEN_MS = 20000;
 const CONTACT_RETRY_MS = 5000;
 const EMPTY = { messages: [], contacts: [], archives: [], reads: [] };
-const CONNECTION_TEXT = { connecting: "Connecting…", live: "Connected", offline: "Reconnecting — messages send when you are back online" };
+const CONNECTION_TEXT = { connecting: "Connecting…", live: "Connected", polling: "Checking for messages every few seconds",
+  offline: "Reconnecting — messages send when you are back online" };
 
 function usePageVisible() {
   const [visible, setVisible] = useState(true);
@@ -113,7 +121,7 @@ export function Messenger({ data, refresh, state }) {
   const [callsReady, setCallsReady] = useState(false);
   const calls = useRef(null);
   const contactsRef = useRef([]);
-  const [connection, setConnection] = useState("connecting");
+  const [connection, setConnection] = useState(REALTIME ? "connecting" : "polling");
 
   const draft = drafts[peer] || "";
   const setDraft = value => setDrafts(previous => ({ ...previous, [peer]: value }));
@@ -219,22 +227,35 @@ export function Messenger({ data, refresh, state }) {
       } while (again && !stopped);
       running = false;
     }
-    const socket = io(API_ORIGIN, { transports: ["websocket"], withCredentials: true });
-    for (const event of ["connect", "mailbox", "receipt"]) socket.on(event, sweep);
-    socket.on("connect", () => setConnection("live"));
-    socket.on("disconnect", () => setConnection("offline"));
-    socket.on("connect_error", () => setConnection("offline"));
-    socket.on("revoked", () => refresh());
     const pollCalls = () => { calls.current?.poll().catch(() => {}); };
-    socket.on("signal", pollCalls);
-    socket.on("connect", pollCalls);
+    let socket = null;
+    let timer;
+    if (REALTIME) {
+      socket = io(API_ORIGIN, { transports: ["websocket"], withCredentials: true });
+      for (const event of ["connect", "mailbox", "receipt"]) socket.on(event, sweep);
+      socket.on("connect", () => setConnection("live"));
+      socket.on("disconnect", () => setConnection("offline"));
+      socket.on("connect_error", () => setConnection("offline"));
+      socket.on("revoked", () => refresh());
+      socket.on("signal", pollCalls);
+      socket.on("connect", pollCalls);
+      timer = setInterval(sweep, RESWEEP_MS);
+    } else {
+      const tick = () => {
+        if (stopped) return;
+        sweep();
+        pollCalls();
+        timer = setTimeout(tick, document.visibilityState === "visible" ? POLL_VISIBLE_MS : POLL_HIDDEN_MS);
+      };
+      timer = setTimeout(tick, POLL_VISIBLE_MS);
+    }
     window.addEventListener("online", sweep);
-    const timer = setInterval(sweep, RESWEEP_MS);
     sweep();
     return () => {
       stopped = true;
-      socket.disconnect();
+      socket?.disconnect();
       clearInterval(timer);
+      clearTimeout(timer);
       window.removeEventListener("online", sweep);
     };
   }, [refresh, sync]);

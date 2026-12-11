@@ -1,0 +1,9 @@
+# Uploaded by `vercel deploy` from api/: the function needs src/, migrations/ and the package files.
+node_modules
+test
+load
+dev
+scripts
+db
+Dockerfile
+.env*
